@@ -1,20 +1,22 @@
-import javafx.scene.control.TableView;
+import javafx.scene.control.*;
+import javafx.scene.layout.HBox;
 import javafx.scene.layout.VBox;
 
 public class RoomsPanel extends VBox {
-    private final Main main;
     private final TableView<HotelData.Room> table = Ui.table("rooms-table");
 
     public RoomsPanel(Main main) {
-        this.main = main;
         Ui.page(this, "Room Availability and Management");
-        table.getColumns().add(Ui.column("Room Number", 150, room -> room.number));
-        table.getColumns().add(Ui.column("Room Type", 200, room -> room.type));
-        table.getColumns().add(Ui.moneyColumn("Rate", 170, room -> room.rate));
-        table.getColumns().add(Ui.statusColumn("Status", 180, room -> room.status));
-        getChildren().addAll(table, Ui.actions(
-                Ui.button("Add Room", "add-room", true, this::addRoom),
-                Ui.button("Update Selected Rate", "update-rate", false, this::updateRate)));
+        getChildren().add(new Label("Manage room details, nightly rates, and current status."));
+
+        table.getColumns().add(Ui.column("Room Number", 120, r -> r.number));
+        table.getColumns().add(Ui.column("Room Type", 180, r -> r.type));
+        table.getColumns().add(Ui.moneyColumn("Rate / Night", 160, r -> r.rate));
+        table.getColumns().add(Ui.statusColumn("Status", 150, r -> r.status));
+
+        Button add = Ui.button("Add Room", "add-room", true, this::addRoom);
+        Button update = Ui.button("Update Selected Rate", "update-rate", false, this::updateRate);
+        getChildren().addAll(table, new HBox(10, add, update));
         refreshTable();
     }
 
@@ -23,51 +25,56 @@ public class RoomsPanel extends VBox {
     }
 
     private void addRoom() {
+        TextField number = new TextField();
+        TextField type = new TextField();
+        TextField rate = new TextField();
+        number.setId("new-room-number");
+        type.setId("new-room-type");
+        rate.setId("new-room-rate");
+        javafx.scene.layout.GridPane form = Ui.form();
+        Ui.field(form, 0, "Room number", number, "new-room-number");
+        Ui.field(form, 1, "Room type", type, "new-room-type");
+        Ui.field(form, 2, "Rate per night", rate, "new-room-rate");
+        if (!Ui.showForm(this, "Add Room", form)) return;
+
         try {
-            var numberText = Ui.input(this, "Room number:");
-            if (numberText.isEmpty()) return;
-            int number = Integer.parseInt(numberText.get().trim());
-            if (HotelData.findRoom(number) != null) {
+            int roomNumber = Integer.parseInt(number.getText().trim());
+            double roomRate = Double.parseDouble(rate.getText().trim());
+            String roomType = type.getText().trim();
+            if (roomNumber <= 0 || roomRate <= 0 || roomType.isEmpty()) throw new IllegalArgumentException();
+            if (HotelData.findRoom(roomNumber) != null) {
                 Ui.message(this, "Room number already exists.");
                 return;
             }
-            var type = Ui.input(this, "Room type (Standard, Deluxe, Suite):");
-            if (type.isEmpty() || type.get().trim().isEmpty()) return;
-            var rateText = Ui.input(this, "Room rate:");
-            if (rateText.isEmpty()) return;
-            double rate = Double.parseDouble(rateText.get().trim());
-            if (!Double.isFinite(rate) || rate < 0) throw new NumberFormatException();
-
-            if (!HotelData.addRoom(number, type.get().trim(), rate)) {
-                Ui.message(this, "Could not save the room to the database.");
-                return;
-            }
-            main.refreshAll();
+            HotelData.rooms.add(new HotelData.Room(roomNumber, roomType, roomRate, "Available"));
+            refreshTable();
             Ui.message(this, "Room added successfully.");
-        } catch (NumberFormatException ex) {
-            Ui.message(this, "Please enter a valid room number and rate.");
+        } catch (IllegalArgumentException ex) {
+            Ui.message(this, "Enter a valid room number, room type, and positive rate.");
         }
     }
 
     private void updateRate() {
-        HotelData.Room room = table.getSelectionModel().getSelectedItem();
-        if (room == null) {
+        HotelData.Room selected = table.getSelectionModel().getSelectedItem();
+        if (selected == null) {
             Ui.message(this, "Please select a room.");
             return;
         }
-        var value = Ui.input(this, "Enter new room rate:");
-        if (value.isEmpty()) return;
-        try {
-            double rate = Double.parseDouble(value.get().trim());
-            if (!Double.isFinite(rate) || rate < 0) throw new NumberFormatException();
-            if (!HotelData.updateRoomRate(room.number, rate)) {
-                Ui.message(this, "Could not save the new rate to the database.");
-                return;
+        TextInputDialog dialog = new TextInputDialog(String.valueOf(selected.rate));
+        dialog.setTitle("Update Room Rate");
+        dialog.setHeaderText(null);
+        dialog.setContentText("New rate per night:");
+        Ui.prepareDialog(dialog, this);
+        dialog.showAndWait().ifPresent(value -> {
+            try {
+                double newRate = Double.parseDouble(value.trim());
+                if (newRate <= 0) throw new NumberFormatException();
+                selected.rate = newRate;
+                refreshTable();
+                Ui.message(this, "Room rate updated.");
+            } catch (NumberFormatException ex) {
+                Ui.message(this, "Enter a valid positive amount.");
             }
-            main.refreshAll();
-            Ui.message(this, "Room rate updated.");
-        } catch (NumberFormatException ex) {
-            Ui.message(this, "Enter a valid amount.");
-        }
+        });
     }
 }

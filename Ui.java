@@ -167,6 +167,9 @@ public final class Ui {
         form.setHgap(18);
         form.setVgap(14);
         form.getStyleClass().add("form");
+        ColumnConstraints labels = new ColumnConstraints();
+        labels.setMinWidth(120);
+        form.getColumnConstraints().add(labels);
         return form;
     }
 

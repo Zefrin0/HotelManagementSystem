@@ -5,6 +5,18 @@ import javafx.util.StringConverter;
 import java.time.LocalDate;
 
 public class GuestBookingPanel extends VBox {
+    private DatePicker arrival, departure;
+    private ComboBox<HotelData.Room> room;
+
+    /** Pre-fill dates and room when a guest picks a room card on the home page. */
+    public void prefill(LocalDate in, LocalDate out, int roomNumber) {
+        if (in == null || out == null || !out.isAfter(in) || in.isBefore(LocalDate.now())) return;
+        arrival.setValue(in);
+        departure.setValue(out);
+        for (HotelData.Room r : room.getItems()) {
+            if (r.number == roomNumber) room.setValue(r);
+        }
+    }
 
     private static String describe(HotelData.Room r) {
         return r.number + " · " + r.type + " · " + Ui.money(r.rate) + " / night";
@@ -22,9 +34,6 @@ public class GuestBookingPanel extends VBox {
 
     public GuestBookingPanel() {
         Ui.page(this, "Book a room");
-        Label note = new Label("No account needed. Provide your name and contact email for your booking.\n"
-                + "Choose your dates first, then pick from the rooms available for those dates.");
-        note.setWrapText(true); note.setMinHeight(USE_PREF_SIZE); note.getStyleClass().add("subtitle");
         GridPane form = Ui.form();
         TextField name = new TextField(), email = new TextField(), phone = new TextField();
         Ui.field(form, 0, "Full name *", name, "booking-name");
@@ -32,7 +41,7 @@ public class GuestBookingPanel extends VBox {
         email.setPromptText("For reservation updates from the hotel");
         Ui.field(form, 2, "Phone (optional)", phone, "booking-phone");
 
-        DatePicker arrival = new DatePicker(), departure = new DatePicker();
+        arrival = new DatePicker(); departure = new DatePicker();
         arrival.setId("booking-arrival"); departure.setId("booking-departure");
         arrival.setPromptText("Choose arrival date"); departure.setPromptText("Choose departure date");
 
@@ -54,7 +63,7 @@ public class GuestBookingPanel extends VBox {
         form.addRow(3, new Label("Check-in *"), arrival);
         form.addRow(4, new Label("Check-out *"), departure);
 
-        ComboBox<HotelData.Room> room = new ComboBox<>();
+        room = new ComboBox<>();
         room.setId("booking-room");
         room.setMaxWidth(Double.MAX_VALUE);
         room.setConverter(new StringConverter<>() {
@@ -84,7 +93,7 @@ public class GuestBookingPanel extends VBox {
         consent.setId("booking-consent");
         Label feedback = new Label(); feedback.setWrapText(true); feedback.setMinHeight(USE_PREF_SIZE); feedback.setId("booking-feedback");
 
-        Button book = Ui.button("Confirm booking", "review-booking", true, () -> {
+        Button book = Ui.button("Confirm booking  →", "review-booking", true, () -> {
             feedback.getStyleClass().setAll("form-error");
             if (name.getText().isBlank() || !email.getText().trim().matches("[^\\s@]+@[^\\s@]+\\.[^\\s@]+")
                     || room.getValue() == null || arrival.getValue() == null || departure.getValue() == null
@@ -98,7 +107,7 @@ public class GuestBookingPanel extends VBox {
                 feedback.setText("Check-in cannot be in the past."); return;
             }
 
-            // Saves to hotel_db; re-checks for overlapping bookings before inserting
+            // Stores the booking in HotelData and re-checks for overlapping bookings.
             HotelData.Reservation reservation = HotelData.createReservation(
                     name.getText().trim(), phone.getText().trim(), email.getText().trim(),
                     room.getValue().number, arrival.getValue().toString(), departure.getValue().toString());
@@ -117,6 +126,8 @@ public class GuestBookingPanel extends VBox {
             consent.setSelected(false);
             refreshRooms.run();
         });
-        getChildren().addAll(note, form, consent, book, feedback);
+        HBox actions = new HBox(book);
+        actions.setAlignment(javafx.geometry.Pos.CENTER_RIGHT);
+        getChildren().addAll(form, consent, feedback, actions);
     }
 }

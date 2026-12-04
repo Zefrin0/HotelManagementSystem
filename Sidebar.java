@@ -1,77 +1,57 @@
-import javafx.application.Platform;
-import javafx.css.PseudoClass;
+import javafx.geometry.Insets;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
 import javafx.scene.layout.Priority;
-import javafx.scene.layout.Region;
 import javafx.scene.layout.VBox;
 
-import java.util.LinkedHashMap;
-import java.util.Map;
-
 public class Sidebar extends VBox {
-    private static final PseudoClass ACTIVE = PseudoClass.getPseudoClass("active");
-    private final Map<Button, String> destinations = new LinkedHashMap<>();
-
-    public Sidebar(Main main, Role role) {
+    private final Main main;
+    public Sidebar(Main main) {
+        this.main = main;
+        setSpacing(9);
+        setPadding(new Insets(28, 14, 18, 14));
+        setPrefWidth(225);
         getStyleClass().add("sidebar");
-        setPrefWidth(238);
-        setMinWidth(238);
-        setSpacing(8);
 
-        Label logo = new Label("HOTEL SYSTEM");
-        logo.getStyleClass().add("brand");
-        getChildren().add(logo);
+        Label brand = new Label("HOTEL SYSTEM");
+        brand.getStyleClass().add("brand");
+        getChildren().add(brand);
 
-        Label identity = new Label(role.label + (role == Role.CUSTOMER ? " · Guest" : " · Demo"));
-        identity.getStyleClass().add("role-label");
-        getChildren().add(identity);
-        if (role != Role.CUSTOMER) addMenuButton("Overview", "Dashboard", "nav-dashboard", main);
-        addMenuButton(role == Role.ADMIN ? "Manage Rooms & Rates" : "Room Availability", "Rooms", "nav-rooms", main);
-        if (role == Role.CUSTOMER) {
-            addMenuButton("Book a Room", "Book", "nav-book", main);
-            addMenuButton("Manage My Booking", "MyBooking", "nav-my-booking", main);
-        } else if (role == Role.RECEPTIONIST) {
-            addMenuButton("Reservations", "Reservations", "nav-reservations", main);
-            addMenuButton("Check In / Check Out", "Reception", "nav-reception", main);
-            addMenuButton("Payments & Damage Fines", "Reception", "nav-payments", main);
+        if (main.getRole() == Role.CUSTOMER) {
+            addNav("Browse Rooms", "Rooms", "rooms");
+            addNav("Book a Room", "Book", "book");
+            addNav("Manage My Booking", "MyBooking", "my-booking");
         } else {
-            addMenuButton("Occupancy & Revenue", "Reports", "nav-reports", main);
+            addNav("Dashboard", "Dashboard", "dashboard");
+            addNav("Room Availability", "Rooms", "rooms");
+            if (main.getRole() == Role.RECEPTIONIST) {
+                addNav("Reservations", "Reservations", "reservations");
+                addNav("Check-in / Check-out", "Reception", "reception");
+            } else if (main.getRole() == Role.ADMIN) {
+                addNav("Reports", "Reports", "reports");
+            }
         }
 
-        Region spacer = new Region();
+        javafx.scene.layout.Region spacer = new javafx.scene.layout.Region();
         VBox.setVgrow(spacer, Priority.ALWAYS);
-        Button exit = Ui.button("Exit", "nav-exit", false, () -> {
-            if (Ui.confirm(this, "Exit", "Are you sure you want to exit?")) Platform.exit();
-        });
-        exit.getStyleClass().add("nav-button");
-        exit.setMaxWidth(Double.MAX_VALUE);
-        Button logout = Ui.button(role == Role.CUSTOMER ? "Back to welcome" : "Sign out", "nav-logout", false, main::showLogin);
+        getChildren().add(spacer);
+
+        Button logout = new Button(main.getRole() == Role.CUSTOMER ? "Back to Welcome" : "Log Out");
+        logout.setId("nav-logout");
         logout.getStyleClass().add("nav-button");
         logout.setMaxWidth(Double.MAX_VALUE);
-        getChildren().addAll(spacer, logout, exit);
+        logout.setOnAction(e -> main.showLogin());
+        getChildren().add(logout);
     }
 
-    private void addMenuButton(String text, String page, String id, Main main) {
-        Button button = new Button(text);
-        button.setId(id);
-        button.setOnAction(event -> {
-            main.showPage(page);
-            // Payments and check-in/out intentionally share the existing reception screen.
-            destinations.keySet().forEach(item -> item.pseudoClassStateChanged(ACTIVE, item == button));
-        });
+    private void addNav(String title, String page, String id) {
+        Button button = new Button(title);
+        button.setId("nav-" + id);
         button.getStyleClass().add("nav-button");
         button.setMaxWidth(Double.MAX_VALUE);
-        destinations.put(button, page);
+        button.setOnAction(e -> {
+            this.main.showPage(page);
+        });
         getChildren().add(button);
-    }
-
-    public void selectPage(String page) {
-        boolean selected = false;
-        for (Map.Entry<Button, String> entry : destinations.entrySet()) {
-            boolean active = !selected && entry.getValue().equals(page);
-            entry.getKey().pseudoClassStateChanged(ACTIVE, active);
-            selected |= active;
-        }
     }
 }

@@ -27,6 +27,7 @@ public class GuestManagePanel extends VBox {
         feedback.setWrapText(true); feedback.setMinHeight(USE_PREF_SIZE); feedback.setId("lookup-feedback");
         details.setWrapText(true); details.setMinHeight(USE_PREF_SIZE);
         heading.getStyleClass().add("section-title");
+        details.getStyleClass().add("booking-details");
 
         Button find = Ui.button("Find my booking", "find-booking", true, () -> {
             feedback.getStyleClass().setAll("form-error");
@@ -40,7 +41,7 @@ public class GuestManagePanel extends VBox {
             try {
                 id = Integer.parseInt(ref);
             } catch (NumberFormatException ex) {
-                feedback.setText("The booking reference is a number, such as 3.");
+                feedback.setText("The booking reference is a number, such as 1001.");
                 return;
             }
             // One message for both mistakes, so nobody can guess which part was wrong

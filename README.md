@@ -120,6 +120,33 @@ Staff pages use the same Apple-style design as the customer side: the dark top b
 
 The **Dashboard** has a moving lobby banner with the date, a greeting ("Good afternoon, Front desk"), and quick buttons (Approve requests / Check guests in-out, or Manage rooms / View reports). Below it are tiles for total, available, reserved and occupied rooms, requests waiting for approval, and today's arrivals and departures. Recorded revenue is shown to administrators only.
 
+### Staff member login (`staff` / `staff123`)
+
+Signs in as **Lea Tan (Housekeeping)**, with two tabs:
+- **My work:** a greeting, today's shift and whether she's on duty, her **daily rate**, **this week's schedule** (shifts, day off, approved absences, shifts she covers for others), **pay** (this period's sample payslip with days worked × daily rate, SSS / PhilHealth / Pag-IBIG and take-home, plus the last three pay days), and **absences & substitutes**. **Request time off** picks a date, a reason and a coworker to cover the shift (the **substitute**). The request goes to the admin, and the substitute gets a message.
+- **Messages:** see below.
+
+### Staff messages (all staff)
+
+A Messenger-style **Messages** tab for admin, receptionist and staff: chats on the left (search, + for a new message, unread counts) and the open chat on the right (bubbles, day separators, typing dots). It includes:
+- **One-to-one chats** with any team member. Chats between the demo logins are real and saved: **admin = Andrea Villanueva**, **receptionist = Carla Mendoza**, **staff = Lea Tan**. For example, sign in as staff and message Andrea, then sign in as admin to reply. Other team members reply automatically.
+- **A group chat for every department:** Housekeeping (cleaners), Front Desk, Kitchen & Restaurant, Maintenance & Security, and Management. Each person only sees their own department's group. The **admin** can open every group to check on them (tagged "Admin view") and post in them too.
+- The **Messages** tab shows the number of unread messages, for example "Messages (2)".
+
+### Announcements
+
+A bar at the top of every staff page shows the current announcement. The **admin** clicks **Edit** to write or clear it. Other staff can hide it for now. It is saved.
+
+### Time-off requests
+
+On the admin Dashboard, **Time-off requests** lists absences: **Approve** or **Decline**. The employee gets a message, and approved days show as **On leave** in the Team list and as absent on their schedule and payslip.
+
+### Decision record
+
+Every time-off request keeps a permanent record. Each line shows when, who, and what happened, for example "6 Dec 2026, 5:35 PM · Andrea Villanueva · Approved → Declined". Lines are added when an employee sends a request and whenever the admin approves, declines, changes a decision or moves it back to pending. The app has no way to edit or delete these lines, and they are saved with the rest of the data.
+- **Admin:** each request has a **Record (n)** link that shows its history. The **Decision record** box lists the 12 latest changes across all requests.
+- **Employee:** each request shows its **Last change**.
+
 ### Dashboard extras
 
 - **Last 6 months:** two mini graphs, bookings and booking value. The line is green when going up and red when going down, and each shows this month's figure and ▲/▼ % versus last month.
@@ -181,6 +208,7 @@ With one photo, it zooms back and forth slowly. With two or more, they crossfade
 Customers and staff sign in on the same form. There is no role picker: the system recognises the username and opens the right workspace.
 
 - Customer: `customer` / `customer123` (bookings are saved to the signed-in account and shown in History)
+- Staff member: `staff` / `staff123` (Lea Tan, Housekeeping)
 - Receptionist: `receptionist` / `reception123`
 - Hotel Administrator: `admin` / `admin123`
 
@@ -191,3 +219,35 @@ Customers and staff sign in on the same form. There is no role picker: the syste
 - The application prevents overlapping active reservations for the same room.
 - A booking's nightly rate is captured when the reservation is created, so later room-rate changes do not alter an existing booking.
 - The included `mvnw` wrapper can download Maven automatically; the first run requires an internet connection.
+
+### Team list: Remove and Set day off (admin)
+- The status pill (On duty / Off duty / On leave) is no longer a dropdown.
+- **Remove** appears only on rows marked "Set by admin"; it takes away that status so the person goes back to their normal shift.
+- **Set day off** opens a small form (date, reason, who covers). The day off is approved straight away, shows on the employee's schedule, adds an "Off …" tag, and sends a message to the employee and the substitute. It is written to the permanent decision record as "Day off set by admin".
+- Changed decisions in the Time-off list now read **Approve / Decline / Back to pending** (no "instead").
+
+### Status menu, activity record and accounts (admin)
+- The status pill in the Team list is a small menu again, like the time-off tags: it only lists the *other* statuses, plus **Remove** on rows marked "Set by admin" (back to their normal shift).
+- **Activity record** (Accounts card): every status change, every removed status, every day off the admin sets, and every account created or removed, with who did it and when. Lines are only ever added; the app has no way to edit or delete them. Saved with the rest of the data.
+- **Accounts** (admin Dashboard): **New account** creates a Staff, Receptionist, Administrator or Customer login (name, username, password, job and shift). Staff-type accounts join the Team list and can sign in straight away. **Remove** deletes an added account. The four demo logins are marked *Demo* and can't be removed.
+
+### Removing accounts, short records and History
+- Removing an added staff account takes the person out of the whole system: team list, statuses, time-off requests, substitute slots and their one-to-one chats. Removed customers can no longer sign in (their past bookings stay in the revenue records).
+- The Decision record and the Activity record show only the 5 latest lines. **History (n)** opens the full record, grouped by day, newest first (read-only).
+
+### Remove anyone, keep their data, Staff / Customers tabs
+- **Team list:** the status menu has **Remove** (red) for every team member except yourself. They disappear from the team list, time off, substitutes and chats, and any login they have stops working. "Back to shift" replaces the old status Remove.
+- **Accounts:** tabs **Staff**, **Customers** and **Removed**. Every account has **Remove**, including the demo logins (except the one you're signed in with). A removed demo login also disappears from the login screen's demo list.
+- **Removed tab:** everything about a removed person is kept (logins, job, shift, status, time off, chats; customers keep their bookings). **View data** shows it, **Restore** brings them back exactly as they were. Removing and restoring both go in the Activity record.
+
+### Delete for good, Data tab and search
+- **Removed tab:** each person now has **Delete**. It deletes them for good (no Restore): their time off and chats are dropped, and only an info sheet is kept.
+- **Data tab:** the info sheets of deleted people and accounts (name, logins, job, shift, what they had when removed, who deleted them and when). **View info** opens it read-only.
+- **Search:** a search box with a **Search** button above the account list works on every tab (name, username, job, or anything in the kept info). Each View data / View info window also has its own search box.
+
+### Activity area redesign
+- The **Data** tab is gone. A deleted person's info sheet now opens from their "Deleted …" line in the Activity record (**View info**).
+- Records (Activity and Decision) are shown as a timeline: coloured dot, what happened in bold, time and who underneath, and a tag (Status, Time off, Accounts, Removed, Deleted).
+- Under each record: **Search** and **History (n)**. Both open the full record with a search box + Search button, filter chips by kind, and days grouped as Today / Yesterday / date.
+- Every record line that names a person has **View info: <name>** links (up to 2). Current staff show job, shift, rest day, status, daily rate, logins, group chat, time off and shifts they cover; customers show their login and bookings; removed people show their kept data (with Restore); deleted people show their info sheet.
+- The Activity record now has its own card (**Activity**) under the Accounts card, instead of sitting inside it.

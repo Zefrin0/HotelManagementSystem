@@ -258,7 +258,8 @@ class HotelUiTest {
             List<String> pages = switch (role) {
                 case CUSTOMER -> List.of("Rooms", "Book", "MyBooking");
                 case RECEPTIONIST -> List.of("Dashboard", "Rooms", "Reservations", "Reception");
-                case ADMIN -> List.of("Dashboard", "Rooms", "Reports");
+                case ADMIN -> List.of("Dashboard", "Rooms", "Reports", "Messages");
+                case EMPLOYEE -> List.of("MyWork", "Messages");
             };
             for (String page : pages) {
                 app.showPage(page);

@@ -53,6 +53,14 @@ public class Main extends Application {
         signedInUser = username == null ? "" : username.trim().toLowerCase();
     }
 
+    /** Show the number of unread staff messages on the Messages tab. */
+    public void refreshMessageBadge() {
+        if (topBar == null || role == null || role == Role.CUSTOMER) return;
+        StaffData.Staff me = StaffData.forAccount(signedInUser);
+        if (me == null) return;
+        topBar.setTabCount("Messages", MessageStore.unreadTotal(me.name()));
+    }
+
     /** A short helpful line on the lobby panel (customer pages). */
     public void sideNote(String message) {
         if (sidePanel != null) sidePanel.setNote(message);
@@ -141,6 +149,10 @@ public class Main extends Application {
             pages.put("Rooms", new GuestHomePanel(this));
             pages.put("Book", new GuestBookingPanel(this));
             pages.put("MyBooking", new GuestManagePanel(this));
+        } else if (role == Role.EMPLOYEE) {
+            // Employee (staff / staff123): their own work page and messages.
+            pages.put("MyWork", new EmployeeHome(this));
+            pages.put("Messages", new MessagesPanel(this));
         } else {
             pages.put("Dashboard", new Dashboard(this));
             pages.put("Rooms", role == Role.ADMIN ? new RoomsPanel(this) : new GuestRoomsPanel(this));
@@ -150,13 +162,19 @@ public class Main extends Application {
             } else {
                 pages.put("Reports", new ReportsPanel(this));
             }
+            pages.put("Messages", new MessagesPanel(this));
         }
 
         workspace = new BorderPane();
         workspace.getStyleClass().add(role == Role.CUSTOMER ? "customer-theme" : "staff-theme");
         topBar = new TopBar(this);
         sidePanel = new SidePanel(this);
-        workspace.setTop(topBar);
+        if (role == Role.CUSTOMER) {
+            workspace.setTop(topBar);
+        } else {
+            // Staff: announcement bar under the top bar (the admin can edit it).
+            workspace.setTop(new VBox(topBar, new AnnouncementBar(this)));
+        }
         workspace.setLeft(sidePanel);
         // The root StackPane carries the light/dark class and hosts the crossfade when switching themes.
         root = new StackPane(workspace);
@@ -188,13 +206,15 @@ public class Main extends Application {
         stage.centerOnScreen();
 
         if (role == Role.CUSTOMER) showPage("Rooms");
+        else if (role == Role.EMPLOYEE) showPage("MyWork");
         else showPage("Dashboard");
+        refreshMessageBadge();
     }
 
     public void showPage(String requestedPage) {
         if (role == null || pages.isEmpty()) return;
 
-        String page = pages.containsKey(requestedPage) ? requestedPage : "Rooms";
+        String page = pages.containsKey(requestedPage) ? requestedPage : pages.keySet().iterator().next();
         Parent content = pages.get(page);
 
         topBar.setActive(page);
@@ -262,6 +282,8 @@ public class Main extends Application {
             else if (page instanceof GuestRoomsPanel p) p.refreshData();
             else if (page instanceof GuestHomePanel p) p.refreshData();
             else if (page instanceof GuestManagePanel p) p.refreshData();
+            else if (page instanceof EmployeeHome p) p.refreshData();
+            else if (page instanceof MessagesPanel p) p.refreshData();
         }
     }
 

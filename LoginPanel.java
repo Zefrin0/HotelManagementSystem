@@ -182,10 +182,12 @@ public class LoginPanel extends StackPane {
         HBox demoHeader = new HBox(8, demoTitle, demoSpace, demoHint);
         demoHeader.setAlignment(Pos.CENTER_LEFT);
         demoHeader.setPadding(new Insets(0, 8, 4, 8));
-        VBox credentials = new VBox(2, demoHeader,
-                demoRow("Customer", "customer", "customer123", username, password),
-                demoRow("Receptionist", "receptionist", "reception123", username, password),
-                demoRow("Administrator", "admin", "admin123", username, password));
+        VBox credentials = new VBox(2, demoHeader);
+        String[][] demos = {{"Customer", "customer", "customer123"}, {"Receptionist", "receptionist", "reception123"},
+                {"Administrator", "admin", "admin123"}, {"Staff", "staff", "staff123"}};
+        for (String[] d : demos) {
+            if (!StaffData.loginRemoved(d[1])) credentials.getChildren().add(demoRow(d[0], d[1], d[2], username, password));
+        }
         credentials.setId("demo-credentials");
         credentials.getStyleClass().add("demo-accounts");
         credentials.setMinHeight(USE_PREF_SIZE);
@@ -293,12 +295,16 @@ public class LoginPanel extends StackPane {
     static Role identify(String username, String password) {
         String user = username == null ? "" : username.trim().toLowerCase();
         String pass = password == null ? "" : password;
+        if (StaffData.loginRemoved(user)) return null;   // the admin removed this account
         String created = CUSTOMER_ACCOUNTS.get(user);
         if (created != null) return created.equals(pass) ? Role.CUSTOMER : null;
+        StaffData.Account account = StaffData.CREATED.get(user);
+        if (account != null) return account.password.equals(pass) ? account.role : null;
         return switch (user) {
             case "customer" -> pass.equals("customer123") ? Role.CUSTOMER : null;
             case "receptionist" -> pass.equals("reception123") ? Role.RECEPTIONIST : null;
             case "admin" -> pass.equals("admin123") ? Role.ADMIN : null;
+            case "staff" -> pass.equals("staff123") ? Role.EMPLOYEE : null;
             default -> null;
         };
     }
@@ -337,7 +343,13 @@ public class LoginPanel extends StackPane {
     }
 
     private static boolean identifyName(String u) {
-        return u.equals("customer") || u.equals("receptionist") || u.equals("admin");
+        return u.equals("customer") || u.equals("receptionist") || u.equals("admin") || u.equals("staff")
+                || StaffData.CREATED.containsKey(u);
+    }
+
+    /** Is this username already used by any account? */
+    static boolean usernameTaken(String u) {
+        return CUSTOMER_ACCOUNTS.containsKey(u) || identifyName(u);
     }
 
     private static void playEntrance(List<Node> left, Region divider, List<Node> right) {

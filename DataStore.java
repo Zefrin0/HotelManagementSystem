@@ -4,11 +4,12 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
- * Saves the hotel data (rooms, reservations, next reservation number, customer accounts and
- * staff statuses set by the admin)
+ * Saves the hotel data (rooms, reservations, next reservation number, customer accounts,
+ * staff statuses set by the admin, absences, staff messages and the announcement)
  * to data/hotel-data.dat in the project folder, and loads it again when the app starts.
  *
  * Saved when someone signs out and when the app closes.
@@ -28,6 +29,14 @@ public final class DataStore {
         int nextReservationId;
         HashMap<String, String> customerAccounts;
         HashMap<String, String> staffStatus;   // statuses the admin set by hand
+        ArrayList<StaffData.Absence> absences;
+        LinkedHashMap<String, ArrayList<MessageStore.Message>> messages;
+        HashMap<String, HashMap<String, Integer>> readMarks;
+        String announcement, announcementBy, announcementAt;
+        LinkedHashMap<String, StaffData.Account> staffAccounts;   // accounts the admin created
+        ArrayList<String> activity;                               // permanent activity record
+        ArrayList<StaffData.Removed> removed;                     // removed people/accounts, with their data
+        ArrayList<StaffData.Deleted> deleted;                     // deleted for good: info sheets only
     }
 
     private static boolean disabled() {
@@ -43,6 +52,18 @@ public final class DataStore {
         s.nextReservationId = HotelData.nextReservationId;
         s.customerAccounts = new HashMap<>(LoginPanel.customerAccounts());
         s.staffStatus = new HashMap<>(StaffData.OVERRIDES);
+        s.absences = new ArrayList<>(StaffData.ABSENCES);
+        s.messages = new LinkedHashMap<>();
+        MessageStore.CONVERSATIONS.forEach((k, v) -> s.messages.put(k, new ArrayList<>(v)));
+        s.readMarks = new HashMap<>();
+        MessageStore.READ.forEach((k, v) -> s.readMarks.put(k, new HashMap<>(v)));
+        s.announcement = StaffData.announcement;
+        s.announcementBy = StaffData.announcementBy;
+        s.announcementAt = StaffData.announcementAt;
+        s.staffAccounts = new LinkedHashMap<>(StaffData.CREATED);
+        s.activity = new ArrayList<>(StaffData.activity());
+        s.removed = new ArrayList<>(StaffData.REMOVED);
+        s.deleted = new ArrayList<>(StaffData.DELETED);
         try {
             Files.createDirectories(FILE.getParent());
             Path temp = FILE.resolveSibling("hotel-data.tmp");
@@ -76,10 +97,40 @@ public final class DataStore {
                 }
             }
             HotelData.nextReservationId = Math.max(HotelData.nextReservationId, s.nextReservationId);
+            if (s.absences != null) {
+                StaffData.ABSENCES.clear();
+                StaffData.ABSENCES.addAll(s.absences);
+            }
+            if (s.messages != null) {
+                // Saved chats replace the samples; new sample chats (e.g. new department groups) stay.
+                s.messages.forEach((k, v) -> MessageStore.CONVERSATIONS.put(k, new ArrayList<>(v)));
+            }
+            if (s.readMarks != null) {
+                MessageStore.READ.clear();
+                s.readMarks.forEach((k, v) -> MessageStore.READ.put(k, new HashMap<>(v)));
+            }
+            if (s.announcement != null) {
+                StaffData.announcement = s.announcement;
+                StaffData.announcementBy = s.announcementBy == null ? "" : s.announcementBy;
+                StaffData.announcementAt = s.announcementAt == null ? "" : s.announcementAt;
+            }
             if (s.staffStatus != null) {
                 StaffData.OVERRIDES.clear();
                 StaffData.OVERRIDES.putAll(s.staffStatus);
             }
+            if (s.staffAccounts != null) {
+                for (StaffData.Account a : s.staffAccounts.values()) StaffData.addAccount(a);
+            }
+            if (s.activity != null) StaffData.restoreActivity(s.activity);
+            if (s.removed != null) {
+                StaffData.REMOVED.clear();
+                StaffData.REMOVED.addAll(s.removed);
+            }
+            if (s.deleted != null) {
+                StaffData.DELETED.clear();
+                StaffData.DELETED.addAll(s.deleted);
+            }
+            StaffData.applyRemoved();
             if (s.customerAccounts != null) {
                 Map<String, String> accounts = LoginPanel.customerAccounts();
                 accounts.clear();

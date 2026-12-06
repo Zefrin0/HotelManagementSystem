@@ -1747,3 +1747,171 @@
 .menu-button.status-menu > .arrow-button > .arrow { -fx-background-color: rgba(0,0,0,0.45); -fx-padding: 2 3; }
 .menu-button.status-menu:hover { -fx-effect: dropshadow(gaussian, rgba(0,0,0,0.18), 6, 0, 0, 1); }
 .menu-button.status-menu:showing { -fx-effect: dropshadow(gaussian, rgba(0,0,0,0.25), 8, 0, 0, 2); }
+
+/* =====================================================================
+   Announcement bar (staff)
+   ===================================================================== */
+.announcement {
+    -fx-background-color: linear-gradient(to right, rgba(255,159,10,0.16), rgba(255,159,10,0.06));
+    -fx-border-color: transparent transparent rgba(255,159,10,0.35) transparent;
+}
+.announce-badge { -fx-background-color: #ff9f0a; -fx-background-radius: 9; }
+.announce-icon { -fx-fill: white; }
+.announce-eyebrow { -fx-text-fill: #c77700; -fx-font-size: 10px; -fx-font-weight: bold; -fx-font-family: "Segoe UI"; }
+.theme-dark .announce-eyebrow { -fx-text-fill: #ffb340; }
+.announce-meta { -fx-text-fill: -text-3; -fx-font-size: 10px; -fx-font-family: "Segoe UI"; }
+.announce-text { -fx-text-fill: -text-1; -fx-font-size: 13px; -fx-font-weight: bold; -fx-font-family: "Segoe UI"; }
+.announce-text.empty { -fx-text-fill: -text-2; -fx-font-weight: normal; }
+.button.announce-button {
+    -fx-background-color: -tile; -fx-background-radius: 980; -fx-background-insets: 0;
+    -fx-border-color: rgba(255,159,10,0.6); -fx-border-radius: 980;
+    -fx-text-fill: -text-1; -fx-font-size: 12px; -fx-font-weight: bold; -fx-padding: 5 16; -fx-cursor: hand;
+}
+.button.announce-close { -fx-background-color: transparent; -fx-text-fill: -text-2; -fx-font-size: 13px; -fx-cursor: hand; -fx-padding: 4 8; }
+.button.announce-close:hover { -fx-text-fill: -text-1; }
+
+/* Unread count on a tab */
+.top-bar-dark .button.top-tab.has-unread { -fx-text-fill: #7fe3d6; -fx-font-weight: bold; }
+
+/* =====================================================================
+   Employee "My work"
+   ===================================================================== */
+.week-row { -fx-padding: 8 10; -fx-background-radius: 12; }
+.week-row.today { -fx-background-color: -accent-soft; }
+.week-day { -fx-text-fill: -text-1; -fx-font-size: 13px; -fx-font-weight: bold; }
+.week-shift { -fx-font-size: 12px; -fx-font-weight: bold; -fx-padding: 3 10; -fx-background-radius: 980; }
+.week-shift.on { -fx-text-fill: #1f9e45; -fx-background-color: rgba(49,209,88,0.14); }
+.week-shift.off { -fx-text-fill: -text-2; -fx-background-color: -field; }
+.week-shift.leave { -fx-text-fill: #c77700; -fx-background-color: rgba(255,159,10,0.16); }
+.theme-dark .week-shift.on { -fx-text-fill: #4be37a; }
+.theme-dark .week-shift.leave { -fx-text-fill: #ffb340; }
+.payslip { -fx-background-color: -field; -fx-background-radius: 16; -fx-padding: 14 16; }
+.pay-net { -fx-text-fill: -accent-text; -fx-font-size: 28px; -fx-font-weight: bold; }
+.absence-row { -fx-padding: 8 10; -fx-background-radius: 12; }
+.absence-row:hover { -fx-background-color: -field; }
+
+/* =====================================================================
+   Staff messages (Messenger style)
+   ===================================================================== */
+.chat-list-card { -fx-padding: 18 12 12 12; }
+.chat-open-card { -fx-padding: 0; }
+.messages-page .label { -fx-font-family: "Segoe UI"; }
+.button.compose-button {
+    -fx-background-color: -field; -fx-background-radius: 17; -fx-background-insets: 0; -fx-border-color: transparent;
+    -fx-text-fill: -text-1; -fx-font-size: 18px; -fx-font-weight: bold; -fx-min-width: 34; -fx-min-height: 34; -fx-padding: 0 0 2 0; -fx-cursor: hand;
+}
+.button.compose-button:hover { -fx-background-color: -accent-soft; -fx-text-fill: -accent-text; }
+.text-field.chat-search {
+    -fx-background-color: -field; -fx-background-radius: 980; -fx-background-insets: 0; -fx-border-color: transparent;
+    -fx-text-fill: -text-1; -fx-prompt-text-fill: -text-3; -fx-padding: 8 14; -fx-font-size: 13px;
+}
+.chat-row { -fx-padding: 8 10; -fx-background-radius: 14; -fx-cursor: hand; }
+.chat-row:hover { -fx-background-color: -field; }
+.chat-row.selected { -fx-background-color: -accent-soft; }
+.chat-row-name { -fx-text-fill: -text-1; -fx-font-size: 14px; -fx-font-weight: bold; }
+.chat-row-preview { -fx-text-fill: -text-2; -fx-font-size: 12px; }
+.chat-row.unread .chat-row-preview { -fx-text-fill: -text-1; -fx-font-weight: bold; }
+.chat-unread { -fx-background-color: #0a84ff; -fx-background-radius: 10; -fx-text-fill: white; -fx-font-size: 10px; -fx-font-weight: bold; -fx-padding: 1 7; }
+.chat-head { -fx-padding: 14 18; -fx-border-color: transparent transparent -line transparent; -fx-border-width: 0 0 1 0; }
+.chat-day { -fx-text-fill: -text-3; -fx-font-size: 11px; -fx-font-weight: bold; -fx-padding: 8 0 4 0; }
+.chat-from { -fx-text-fill: -text-2; -fx-font-size: 11px; -fx-font-weight: bold; -fx-padding: 0 0 0 6; }
+.avatar-text { -fx-text-fill: white; -fx-font-weight: bold; -fx-font-size: 13px; }
+.messages-page .chat-input-row { -fx-padding: 10 14 14 14; -fx-border-color: -line transparent transparent transparent; -fx-border-width: 1 0 0 0; }
+
+/* Daily rate chip in the employee banner */
+.rate-chip {
+    -fx-background-color: rgba(255,255,255,0.16);
+    -fx-background-radius: 980;
+    -fx-border-color: rgba(255,255,255,0.30);
+    -fx-border-radius: 980;
+    -fx-text-fill: white;
+    -fx-font-family: "Segoe UI";
+    -fx-font-size: 12px;
+    -fx-font-weight: bold;
+    -fx-padding: 4 12;
+}
+
+/* Group chat tags in the chat list */
+.chat-tag { -fx-font-size: 9px; -fx-font-weight: bold; -fx-padding: 1 7; -fx-background-radius: 980; }
+.chat-tag.group { -fx-text-fill: -accent-text; -fx-background-color: -accent-soft; }
+.chat-tag.watch { -fx-text-fill: #c77700; -fx-background-color: rgba(255,159,10,0.16); }
+.theme-dark .chat-tag.watch { -fx-text-fill: #ffb340; }
+.week-shift.pending { -fx-text-fill: #0a84ff; -fx-background-color: rgba(10,132,255,0.14); }
+.theme-dark .week-shift.pending { -fx-text-fill: #64b5ff; }
+.upcoming-chip { -fx-text-fill: #c77700; -fx-background-color: rgba(255,159,10,0.14); -fx-background-radius: 10; -fx-padding: 6 12; -fx-font-size: 12px; -fx-font-weight: bold; }
+.theme-dark .upcoming-chip { -fx-text-fill: #ffb340; }
+.off-tag { -fx-text-fill: #c77700; -fx-background-color: rgba(255,159,10,0.16); -fx-background-radius: 980; -fx-padding: 1 8; -fx-font-size: 10px; -fx-font-weight: bold; }
+.theme-dark .off-tag { -fx-text-fill: #ffb340; }
+
+/* Five tabs (receptionist): a little tighter so everything fits */
+.nav-segment.many-tabs .button.top-tab,
+.nav-segment.many-tabs .button.top-tab:focused,
+.nav-segment.many-tabs .button.top-tab:hover,
+.nav-segment.many-tabs .button.top-tab.active { -fx-padding: 8 14 8 11; -fx-font-size: 12px; }
+.top-bar-dark .button.top-tab { -fx-text-overrun: clip; }
+.status-red { -fx-background-color: rgba(255,69,58,0.14); }
+.menu-button.status-menu.status-red > .label { -fx-text-fill: #e5322a; }
+.theme-dark .menu-button.status-menu.status-red > .label { -fx-text-fill: #ff6961; }
+.theme-dark .menu-button.status-menu.status-green > .label { -fx-text-fill: #4be37a; }
+.menu-button.status-menu.status-green { -fx-background-color: rgba(49,209,88,0.16); }
+
+/* Permanent decision record */
+.record-line { -fx-text-fill: -text-2; -fx-font-size: 11px; -fx-font-family: "Consolas"; }
+.record-note { -fx-text-fill: -text-3; -fx-font-size: 10px; -fx-font-style: italic; -fx-padding: 2 0 0 0; }
+.hyperlink.record-link { -fx-text-fill: -accent-text; -fx-font-size: 11px; -fx-font-weight: bold; -fx-padding: 2 0; -fx-border-color: transparent; }
+.hyperlink.record-link:visited { -fx-text-fill: -accent-text; }
+.record-box { -fx-background-color: -field; -fx-background-radius: 14; -fx-padding: 14 16; }
+
+/* Team list: admin buttons (Remove a set status, Set day off) */
+.button.staff-remove, .button.staff-dayoff {
+    -fx-background-radius: 980; -fx-padding: 4 12; -fx-font-size: 11px; -fx-font-weight: bold; -fx-cursor: hand;
+    -fx-border-color: transparent;
+}
+.button.staff-remove { -fx-background-color: rgba(255,59,48,0.12); -fx-text-fill: #d70015; }
+.button.staff-remove:hover { -fx-background-color: rgba(255,59,48,0.22); }
+.theme-dark .button.staff-remove { -fx-text-fill: #ff6961; }
+.button.staff-dayoff { -fx-background-color: rgba(255,159,10,0.16); -fx-text-fill: #c77700; }
+.button.staff-dayoff:hover { -fx-background-color: rgba(255,159,10,0.28); }
+.theme-dark .button.staff-dayoff { -fx-text-fill: #ffb340; }
+
+/* Accounts card (admin) */
+.account-demo { -fx-text-fill: -text-2; -fx-background-color: rgba(127,127,127,0.14); -fx-background-radius: 980; -fx-padding: 3 10; -fx-font-size: 11px; -fx-font-weight: bold; }
+.menu-button.staff-status-menu { -fx-cursor: hand; }
+
+/* "History (n)" button under the records */
+.button.record-history {
+    -fx-background-color: -tile; -fx-text-fill: -text-1; -fx-background-radius: 980;
+    -fx-border-color: rgba(127,127,127,0.25); -fx-border-radius: 980; -fx-padding: 5 14;
+    -fx-font-size: 12px; -fx-font-weight: bold; -fx-cursor: hand;
+}
+.button.record-history:hover { -fx-background-color: -accent-soft; }
+.scroll-pane.history-scroll, .scroll-pane.history-scroll > .viewport { -fx-background-color: transparent; -fx-background: transparent; }
+
+/* Accounts: removed people */
+.staff-avatar.avatar-removed { -fx-background-color: rgba(127,127,127,0.35); -fx-text-fill: white; }
+.removed-row .staff-name { -fx-text-fill: -text-2; }
+.kept-line { -fx-text-fill: -text-1; -fx-font-size: 13px; -fx-font-weight: bold; }
+.menu-item.danger-item > .label { -fx-text-fill: #d70015; }
+
+/* Accounts search */
+.text-field.account-search { -fx-background-radius: 980; -fx-padding: 7 14; -fx-font-size: 13px; }
+
+/* Records: timeline rows */
+.log-list { -fx-background-color: transparent; }
+.log-row { -fx-padding: 9 10; -fx-background-radius: 12; -fx-border-color: transparent transparent rgba(127,127,127,0.14) transparent; }
+.log-row:hover { -fx-background-color: rgba(127,127,127,0.08); }
+.log-what { -fx-text-fill: -text-1; -fx-font-size: 13px; -fx-font-weight: bold; }
+.log-meta { -fx-text-fill: -text-3; -fx-font-size: 11px; }
+.log-day { -fx-text-fill: -text-2; -fx-font-size: 12px; -fx-font-weight: bold; -fx-padding: 12 4 4 4; }
+.log-tag { -fx-background-radius: 980; -fx-padding: 2 9; -fx-font-size: 10px; -fx-font-weight: bold; }
+.log-dot { -fx-fill: #8e8e93; }
+.log-dot.log-status { -fx-fill: #34c759; }       .log-tag.log-status { -fx-text-fill: #1f9e45; -fx-background-color: rgba(52,199,89,0.15); }
+.log-dot.log-time-off { -fx-fill: #ff9f0a; }     .log-tag.log-time-off { -fx-text-fill: #c77700; -fx-background-color: rgba(255,159,10,0.16); }
+.log-dot.log-accounts { -fx-fill: #0a84ff; }     .log-tag.log-accounts { -fx-text-fill: #0a6fd6; -fx-background-color: rgba(10,132,255,0.14); }
+.log-dot.log-removed { -fx-fill: #ff453a; }      .log-tag.log-removed { -fx-text-fill: #d70015; -fx-background-color: rgba(255,69,58,0.14); }
+.log-dot.log-deleted { -fx-fill: #636366; }      .log-tag.log-deleted { -fx-text-fill: -text-2; -fx-background-color: rgba(127,127,127,0.18); }
+.log-dot.log-other { -fx-fill: #8e8e93; }        .log-tag.log-other { -fx-text-fill: -text-2; -fx-background-color: rgba(127,127,127,0.14); }
+.theme-dark .log-tag.log-status { -fx-text-fill: #4be37a; }
+.theme-dark .log-tag.log-time-off { -fx-text-fill: #ffb340; }
+.theme-dark .log-tag.log-accounts { -fx-text-fill: #64b5ff; }
+.theme-dark .log-tag.log-removed { -fx-text-fill: #ff6961; }

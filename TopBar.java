@@ -50,6 +50,8 @@ public class TopBar extends HBox {
     private static final String ICON_KEY = "M15,2 a6,6 0 1,1 -5.2,9 L3,17.8 V21 h3.5 v-2 h2 v-2 h2 l1.3,-1.3 A6,6 0 0,1 15,2 Z "
             + "M16,5 a2,2 0 1,0 0.01,0 Z";
     private static final String ICON_CHART = "M4,20 V10 h3 v10 Z M10.5,20 V4 h3 v16 Z M17,20 v-7 h3 v7 Z";
+    private static final String ICON_CHAT =
+            "M12,3 C6.5,3 2,6.9 2,11.6 c0,2.6 1.4,5 3.6,6.5 L5,22 l4.1,-2.2 c0.9,0.2 1.9,0.4 2.9,0.4 5.5,0 10,-3.9 10,-8.6 S17.5,3 12,3 Z";
     private static final String ICON_HISTORY = "M12,2 A10,10 0 1,1 11.99,2 Z M12,4 A8,8 0 1,0 12.01,4 Z M11,7 h2 v5 l3.5,2 -1,1.7 -4.5,-2.7 Z";
 
     public TopBar(Main main) {
@@ -82,19 +84,28 @@ public class TopBar extends HBox {
         HBox brand = new HBox(10, mark, words);
         brand.setAlignment(Pos.CENTER_LEFT);
         brand.setCursor(javafx.scene.Cursor.HAND);
-        brand.setOnMouseClicked(e -> main.showPage(main.getRole() == Role.CUSTOMER ? "Rooms" : "Dashboard"));
+        brand.setOnMouseClicked(e -> main.showPage(main.getRole() == Role.CUSTOMER ? "Rooms"
+                : main.getRole() == Role.EMPLOYEE ? "MyWork" : "Dashboard"));
         leftSide = new HBox(brand);
         leftSide.setAlignment(Pos.CENTER_LEFT);
 
         // ---- Middle: segmented tabs with a sliding highlight ----
         boolean customer = main.getRole() == Role.CUSTOMER;
-        if (!customer) sub.setText(main.getRole() == Role.ADMIN ? "ADMINISTRATOR" : "FRONT DESK");
+        if (!customer) sub.setText(switch (main.getRole()) {
+            case ADMIN -> "ADMINISTRATOR";
+            case EMPLOYEE -> "STAFF";
+            default -> "FRONT DESK";
+        });
         segment = new HBox(2);
         if (customer) {
             segment.getChildren().addAll(
                     addTab("Rooms", "Rooms", "rooms", ICON_ROOMS),
                     addTab("Book a Room", "Book", "book", ICON_BOOK),
                     addTab("History", "MyBooking", "my-booking", ICON_HISTORY));
+        } else if (main.getRole() == Role.EMPLOYEE) {
+            segment.getChildren().addAll(
+                    addTab("My work", "MyWork", "my-work", ICON_DASH),
+                    addTab("Messages", "Messages", "messages", ICON_CHAT));
         } else {
             segment.getChildren().addAll(
                     addTab("Dashboard", "Dashboard", "dashboard", ICON_DASH),
@@ -106,6 +117,7 @@ public class TopBar extends HBox {
             } else {
                 segment.getChildren().add(addTab("Reports", "Reports", "reports", ICON_CHART));
             }
+            segment.getChildren().add(addTab("Messages", "Messages", "messages", ICON_CHAT));
         }
         segment.setAlignment(Pos.CENTER);
         indicator.getStyleClass().add("nav-indicator");
@@ -113,6 +125,7 @@ public class TopBar extends HBox {
         indicator.setMouseTransparent(true);
         indicatorWidth.addListener((obs, o, w) -> indicator.resize(w.doubleValue(), indicator.getHeight()));
         segmentWrap = new StackPane(indicator, segment);
+        if (segment.getChildren().size() >= 5) segmentWrap.getStyleClass().add("many-tabs");   // tighter tabs
         segmentWrap.getStyleClass().add("nav-segment");
         segmentWrap.setMaxSize(USE_PREF_SIZE, USE_PREF_SIZE);
         segmentWrap.setMinWidth(USE_PREF_SIZE);
@@ -148,6 +161,7 @@ public class TopBar extends HBox {
         book.setGraphicTextGap(6);
         book.setMinHeight(32);
         book.setPrefHeight(32);
+        book.setMinWidth(Region.USE_PREF_SIZE);
         book.setOnAction(e -> main.showPage("Book"));
 
         Button back = new Button("Sign out");
@@ -157,6 +171,7 @@ public class TopBar extends HBox {
         back.setGraphicTextGap(6);
         back.setMinHeight(32);
         back.setPrefHeight(32);
+        back.setMinWidth(Region.USE_PREF_SIZE);   // never "Si..."
         back.setOnAction(e -> main.showLogin());
 
         if (customer) {
@@ -164,9 +179,12 @@ public class TopBar extends HBox {
         } else {
             // Staff: no "Book now"; Sign out keeps the id the tests use.
             back.setId("nav-logout");
-            Label roleLabel = new Label(main.getRole().label);
-            roleLabel.getStyleClass().add("top-role");
-            rightSide = new HBox(8, roleLabel, themeButton, back);
+            // The logo already says FRONT DESK / ADMINISTRATOR / STAFF, so no name label here
+            // (it got cut off when there are five tabs). Hover the logo to see who is signed in.
+            StaffData.Staff person = StaffData.forAccount(main.getSignedInUser());
+            Tooltip.install(brand, new Tooltip("Signed in as " + (person != null
+                    ? person.name() + " (" + person.job() + ")" : main.getRole().label)));
+            rightSide = new HBox(8, themeButton, back);
         }
         rightSide.setAlignment(Pos.CENTER_RIGHT);
         for (Node n : new Node[]{themeButton, book, back}) hoverGrow(n, 1.04);
@@ -212,6 +230,16 @@ public class TopBar extends HBox {
             button.widthProperty().addListener((obs, o, w) -> { if (page.equals(activePage)) moveIndicator(false); });
         }
         return button;
+    }
+
+    /** Show a count on a tab, e.g. "Messages (2)" for unread messages. */
+    public void setTabCount(String page, int count) {
+        Button tab = tabs.get(page);
+        if (tab == null) return;
+        String base = tab.getText().replaceAll("\\s*\\(\\d+\\)$", "");
+        tab.setText(count > 0 ? base + " (" + count + ")" : base);
+        tab.getStyleClass().remove("has-unread");
+        if (count > 0) tab.getStyleClass().add("has-unread");
     }
 
     public void setActive(String page) {

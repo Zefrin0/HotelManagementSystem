@@ -46,6 +46,20 @@ public class Dashboard extends VBox {
     private final VBox teamList = new VBox(2);
     private final Label teamSummary = new Label();
     private String teamFilter = "All";
+    // Time-off requests (admin approves)
+    private final VBox timeOffList = new VBox(4);
+    private Node timeOffCard;
+    private final Label timeOffTitle = new Label();
+    private final VBox recordList = new VBox(3);
+    private final java.util.List<String> decisionLines = new java.util.ArrayList<>();
+    private static final int RECORD_SHOWN = 5;
+    // Accounts (admin)
+    private final VBox accountList = new VBox(2);
+    private final VBox activityList = new VBox(3);
+    private final Label accountSummary = new Label();
+    private String accountTab = "Staff";
+    private final javafx.scene.control.TextField accountSearch = new javafx.scene.control.TextField();
+    private final java.util.Map<String, javafx.scene.control.ToggleButton> accountTabs = new java.util.HashMap<>();
 
     private static final String I_ROOMS = "M2,6 h2 v7 h7 V9 h8 a3,3 0 0,1 3,3 v7 h-2 v-2 H4 v2 H2 Z M5,10.5 a2,2 0 1,0 4,0 a2,2 0 1,0 -4,0 Z";
     private static final String I_CHECK = "M9,16.2 L4.8,12 3.4,13.4 9,19 21,7 19.6,5.6 Z";
@@ -132,8 +146,28 @@ public class Dashboard extends VBox {
         // ---------- Team ----------
         Label teamTitle = sectionTitle("Team");
         Node team = teamCard();
+        Label requestsTitle = timeOffTitle;
+        requestsTitle.setText("Time-off requests");
+        requestsTitle.getStyleClass().add("step-title");
+        Label requestsSub = new Label("Approve or decline staff absences. The substitute covers the shift.");
+        requestsSub.getStyleClass().add("summary-muted");
+        timeOffList.setId("time-off-list");
+        Label recordTitle = new Label("Decision record");
+        recordTitle.getStyleClass().add("summary-section");
+        Label recordSub = new Label("The 5 latest changes. Use Search or History to see them all. It can't be edited or deleted.");
+        recordSub.getStyleClass().add("summary-muted");
+        recordList.setId("decision-record");
+        VBox recordBox = new VBox(6, new VBox(1, recordTitle, recordSub), recordList);
+        recordBox.getStyleClass().add("record-box");
+        VBox offCard = new VBox(10, new VBox(2, requestsTitle, requestsSub), timeOffList, recordBox);
+        offCard.getStyleClass().add("apple-card");
+        timeOffCard = offCard;
+        boolean showRequests = main.getRole() == Role.ADMIN;
+        offCard.setVisible(showRequests);
+        offCard.setManaged(showRequests);
 
-        getChildren().addAll(hero, roomsTitle, roomTiles, todayTitle, todayTiles, trendTitle, trends, teamTitle, team);
+        getChildren().addAll(hero, roomsTitle, roomTiles, todayTitle, todayTiles, trendTitle, trends, teamTitle, offCard, team);
+        if (main.getRole() == Role.ADMIN) getChildren().addAll(sectionTitle("Accounts"), accountsCard(), sectionTitle("Activity"), activityCard());
         refreshData();
 
         // Tiles pop in one after another.
@@ -293,6 +327,22 @@ public class Dashboard extends VBox {
         name.getStyleClass().add("staff-name");
         Label job = new Label(s.job());
         job.getStyleClass().add("staff-job");
+        // Approved time off in the next 14 days
+        LocalDate today = LocalDate.now();
+        StaffData.Absence soon = null;
+        for (StaffData.Absence a : StaffData.ABSENCES) {
+            if (!a.staff.equals(s.name()) || !a.status.equals("Approved")) continue;
+            LocalDate d = LocalDate.parse(a.date);
+            if (!d.isBefore(today) && d.isBefore(today.plusDays(14)) && (soon == null || a.date.compareTo(soon.date) < 0)) soon = a;
+        }
+        if (soon != null) {
+            LocalDate d = LocalDate.parse(soon.date);
+            Label off = new Label(d.equals(today) ? "Off today" : "Off " + d.format(DateTimeFormatter.ofPattern("EEE d MMM", Locale.ENGLISH)));
+            off.getStyleClass().add("off-tag");
+            job.setGraphic(off);
+            job.setContentDisplay(javafx.scene.control.ContentDisplay.RIGHT);
+            job.setGraphicTextGap(8);
+        }
         VBox who = new VBox(1, name, job);
         HBox.setHgrow(who, Priority.ALWAYS);
         Label shift = new Label(s.shift().label + " shift  \u00b7  " + s.shift().hours());
@@ -305,19 +355,29 @@ public class Dashboard extends VBox {
         String tone = status.equals("On duty") ? "on" : status.equals("On leave") ? "leave" : "off";
         Node badge;
         if (canEdit) {
-            // Admin: pick the status from a small menu.
+            // Admin: the pill is a small menu with the other statuses, like the time-off tags.
             javafx.scene.control.MenuButton menu = new javafx.scene.control.MenuButton(status);
             menu.getStyleClass().addAll("staff-status", "staff-status-menu", tone);
             menu.setId("staff-status-" + s.name().toLowerCase().replace(' ', '-'));
+            menu.setTooltip(new javafx.scene.control.Tooltip("Click to change"));
             for (String option : StaffData.STATUSES) {
+                if (option.equals(status)) continue;
                 javafx.scene.control.MenuItem item = new javafx.scene.control.MenuItem(option);
                 item.setOnAction(e -> setStaffStatus(s, option));
                 menu.getItems().add(item);
             }
-            javafx.scene.control.MenuItem auto = new javafx.scene.control.MenuItem("Automatic (by shift)");
-            auto.setOnAction(e -> setStaffStatus(s, null));
-            menu.getItems().addAll(new javafx.scene.control.SeparatorMenuItem(), auto);
-            menu.setMinWidth(112);
+            if (s.manual()) {
+                javafx.scene.control.MenuItem back = new javafx.scene.control.MenuItem("Back to shift");
+                back.setOnAction(e -> setStaffStatus(s, null));
+                menu.getItems().add(back);
+            }
+            if (!s.name().equalsIgnoreCase(adminName())) {
+                javafx.scene.control.MenuItem remove = new javafx.scene.control.MenuItem("Remove");
+                remove.getStyleClass().add("danger-item");
+                remove.setOnAction(e -> removePerson(s.name()));
+                menu.getItems().addAll(new javafx.scene.control.SeparatorMenuItem(), remove);
+            }
+            menu.setMinWidth(Region.USE_PREF_SIZE);
             badge = menu;
         } else {
             Label label = new Label(status);
@@ -327,17 +387,1057 @@ public class Dashboard extends VBox {
             badge = label;
         }
         HBox row = new HBox(14, face, who, when, badge);
+        if (canEdit) {
+            Button dayOff = new Button("Set day off");
+            dayOff.getStyleClass().add("staff-dayoff");
+            dayOff.setId("staff-dayoff-" + s.name().toLowerCase().replace(' ', '-'));
+            dayOff.setMinWidth(Region.USE_PREF_SIZE);
+            dayOff.setOnAction(e -> setDayOff(s));
+            row.getChildren().add(dayOff);
+        }
         row.setAlignment(Pos.CENTER_LEFT);
         row.getStyleClass().add("staff-row");
         return row;
     }
 
-    /** Admin changed someone's status (null = back to automatic, by shift). Saved straight away. */
-    private void setStaffStatus(StaffData.Staff s, String status) {
-        if (status == null) StaffData.OVERRIDES.remove(s.name());
-        else StaffData.OVERRIDES.put(s.name(), status);
+    /** Pending absences first, then the latest decided ones. */
+    private void refreshTimeOff() {
+        if (timeOffCard == null) return;
+        timeOffList.getChildren().clear();
+        java.util.List<StaffData.Absence> list = new java.util.ArrayList<>(StaffData.ABSENCES);
+        list.sort((a, b) -> {
+            boolean pa = a.status.equals("Pending"), pb = b.status.equals("Pending");
+            if (pa != pb) return pa ? -1 : 1;
+            return b.date.compareTo(a.date);
+        });
+        int shown = 0, pendingCount = 0;
+        for (StaffData.Absence a : list) {
+            boolean pending = a.status.equals("Pending");
+            if (pending) pendingCount++;
+            if (!pending && shown >= 6) continue;   // all pending ones, plus the 6 latest decided
+            if (!pending) shown++;
+            timeOffList.getChildren().add(timeOffRow(a));
+        }
+        timeOffTitle.setText(pendingCount > 0 ? "Time-off requests (" + pendingCount + " waiting)" : "Time-off requests");
+
+        // Decision record: every line from every request, newest first (read-only)
+        recordList.getChildren().clear();
+        java.util.List<String[]> all = new java.util.ArrayList<>();
+        for (StaffData.Absence a : StaffData.ABSENCES) {
+            java.util.List<String> lines = a.record();
+            for (int i = 0; i < lines.size(); i++) all.add(new String[]{a.staff, a.date, lines.get(i), String.valueOf(i)});
+        }
+        // Newest first, by the date and time at the start of each line.
+        DateTimeFormatter stamp = DateTimeFormatter.ofPattern("d MMM yyyy, h:mm a", Locale.ENGLISH);
+        all.sort((x, y) -> recordTime(y[2], stamp).compareTo(recordTime(x[2], stamp)));
+        decisionLines.clear();
+        for (String[] e : all) {
+            String day;
+            try {
+                day = LocalDate.parse(e[1]).format(DateTimeFormatter.ofPattern("d MMM", Locale.ENGLISH));
+            } catch (Exception ex) {
+                day = e[1];
+            }
+            decisionLines.add(e[2] + "  \u00b7  " + e[0] + "'s day off on " + day);
+        }
+        showLatest(recordList, decisionLines, "Decision record", "decision-history");
+        if (all.isEmpty()) {
+            Label none = new Label("No changes recorded yet.");
+            none.getStyleClass().add("summary-muted");
+            recordList.getChildren().add(none);
+        }
+        if (list.isEmpty()) {
+            Label none = new Label("No time-off requests.");
+            none.getStyleClass().add("summary-muted");
+            timeOffList.getChildren().add(none);
+        }
+    }
+
+    private Node timeOffRow(StaffData.Absence a) {
+        StaffData.Staff s = StaffData.find(a.staff);
+        Label name = new Label(a.staff + (s == null ? "" : "  \u00b7  " + s.job()));
+        name.getStyleClass().add("staff-name");
+        String date;
+        try {
+            date = LocalDate.parse(a.date).format(DateTimeFormatter.ofPattern("EEE, d MMM", Locale.ENGLISH));
+        } catch (Exception ex) {
+            date = a.date;
+        }
+        Label what = new Label(date + "  \u00b7  " + a.reason + "  \u00b7  "
+                + (a.substitute.isBlank() ? "no substitute yet" : "substitute: " + a.substitute));
+        what.getStyleClass().add("staff-job");
+        VBox text = new VBox(1, name, what);
+        java.util.List<String> record = a.record();
+        if (!record.isEmpty()) {
+            // Read-only history of this request; click to show or hide it.
+            VBox lines = new VBox(2);
+            for (String line : record) {
+                Label l = new Label(line);
+                l.getStyleClass().add("record-line");
+                lines.getChildren().add(l);
+            }
+            Label note = new Label("This record can't be edited or deleted.");
+            note.getStyleClass().add("record-note");
+            lines.getChildren().add(note);
+            lines.setVisible(false);
+            lines.setManaged(false);
+            javafx.scene.control.Hyperlink toggle = new javafx.scene.control.Hyperlink("Record (" + record.size() + ") \u25be");
+            toggle.getStyleClass().add("record-link");
+            toggle.setOnAction(e -> {
+                boolean show = !lines.isVisible();
+                lines.setVisible(show);
+                lines.setManaged(show);
+                toggle.setText("Record (" + record.size() + ") " + (show ? "\u25b4" : "\u25be"));
+            });
+            text.getChildren().addAll(toggle, lines);
+        }
+        HBox.setHgrow(text, Priority.ALWAYS);
+        HBox row = new HBox(10, text);
+        row.setAlignment(Pos.CENTER_LEFT);
+        row.getStyleClass().add("staff-row");
+        if (a.status.equals("Pending")) {
+            Button approve = new Button("Approve");
+            approve.getStyleClass().add("pill-primary-small");
+            approve.setOnAction(e -> decide(a, "Approved"));
+            Button decline = new Button("Decline");
+            decline.getStyleClass().add("pill-outline");
+            decline.setOnAction(e -> decide(a, "Declined"));
+            row.getChildren().addAll(decline, approve);
+        } else {
+            // Already decided: the tag is a small menu so the admin can change it.
+            javafx.scene.control.MenuButton status = new javafx.scene.control.MenuButton(a.status);
+            status.getStyleClass().addAll("status-badge", "status-menu",
+                    a.status.equals("Approved") ? "status-green" : "status-red");
+            status.setId("time-off-status-" + a.staff.toLowerCase().replace(' ', '-') + "-" + a.date);
+            status.setTooltip(new javafx.scene.control.Tooltip("Click to change this decision"));
+            for (String option : new String[]{"Approved", "Declined", "Pending"}) {
+                if (option.equals(a.status)) continue;
+                javafx.scene.control.MenuItem item = new javafx.scene.control.MenuItem(
+                        option.equals("Approved") ? "Approve" : option.equals("Declined") ? "Decline" : "Back to pending");
+                item.setOnAction(e -> {
+                    if (option.equals("Pending")) {
+                        StaffData.Staff admin = StaffData.forAccount(main.getSignedInUser());
+                        a.changeStatus("Pending", admin != null ? admin.name() : "Administrator");
+                        DataStore.save();
+                        refreshTimeOff();
+                        refreshTeam();
+                    } else {
+                        decide(a, option);
+                    }
+                });
+                status.getItems().add(item);
+            }
+            status.setMinWidth(javafx.scene.layout.Region.USE_PREF_SIZE);
+            row.getChildren().add(status);
+        }
+        return row;
+    }
+
+    private static java.time.LocalDateTime recordTime(String line, DateTimeFormatter stamp) {
+        try {
+            return java.time.LocalDateTime.parse(line.split("  \u00b7  ")[0], stamp);
+        } catch (Exception ex) {
+            return java.time.LocalDateTime.MIN;
+        }
+    }
+
+    /** Approve / decline; the employee gets a message about it. */
+    private void decide(StaffData.Absence a, String status) {
+        StaffData.Staff admin = StaffData.forAccount(main.getSignedInUser());
+        String from = admin != null ? admin.name() : "Andrea Villanueva";
+        a.changeStatus(status, from);   // also adds a line to the permanent record
+        String day;
+        try {
+            day = LocalDate.parse(a.date).format(DateTimeFormatter.ofPattern("EEE, d MMM", Locale.ENGLISH));
+        } catch (Exception ex) {
+            day = a.date;
+        }
+        MessageStore.add(MessageStore.dm(from, a.staff), from, status.equals("Approved")
+                ? "Your time off on " + day + " is approved." + (a.substitute.isBlank() ? "" : " " + a.substitute + " will cover your shift.")
+                : "Sorry, your time off on " + day + " was declined. Please talk to me if you need to.", java.time.LocalDateTime.now());
+        DataStore.save();
+        refreshTimeOff();
+        refreshTeam();
+        main.refreshMessageBadge();
+        Ui.message(this, status.equals("Approved")
+                ? "Approved: " + a.staff + " is off on " + day + ". It now shows on their schedule, and they got a message."
+                : "Declined: " + a.staff + "'s request for " + day + ". They got a message.");
+    }
+
+    // =================================================================
+    // Accounts (admin): create and remove logins; everything goes in the activity record
+    // =================================================================
+
+    private Node accountsCard() {
+        accountSummary.getStyleClass().add("summary-muted");
+        Button add = new Button("New account");
+        add.getStyleClass().add("pill-primary-small");
+        add.setId("account-new");
+        add.setMinWidth(Region.USE_PREF_SIZE);
+        add.setOnAction(e -> createAccount());
+        Region g = new Region();
+        HBox.setHgrow(g, Priority.ALWAYS);
+        HBox tabs = new HBox(6);
+        javafx.scene.control.ToggleGroup tg = new javafx.scene.control.ToggleGroup();
+        for (String t : new String[]{"Staff", "Customers", "Removed"}) {
+            javafx.scene.control.ToggleButton chip = new javafx.scene.control.ToggleButton(t);
+            chip.getStyleClass().add("filter-chip");
+            chip.setToggleGroup(tg);
+            chip.setMinWidth(Region.USE_PREF_SIZE);
+            chip.setId("accounts-tab-" + t.toLowerCase());
+            chip.setSelected(t.equals(accountTab));
+            chip.setOnAction(e -> {
+                if (!chip.isSelected()) chip.setSelected(true);
+                accountTab = t;
+                refreshAccounts();
+            });
+            accountTabs.put(t, chip);
+            tabs.getChildren().add(chip);
+        }
+        HBox top = new HBox(12, accountSummary, g, tabs, add);
+        top.setAlignment(Pos.CENTER_LEFT);
+        // Search (name, username, job, or anything in the kept info)
+        accountSearch.setPromptText("Search name, username or job\u2026");
+        accountSearch.setId("account-search");
+        accountSearch.getStyleClass().add("account-search");
+        HBox.setHgrow(accountSearch, Priority.ALWAYS);
+        accountSearch.setOnAction(e -> refreshAccounts());
+        accountSearch.textProperty().addListener((o, a, b) -> refreshAccounts());
+        Button searchBtn = new Button("Search");
+        searchBtn.getStyleClass().add("record-history");
+        searchBtn.setId("account-search-button");
+        searchBtn.setMinWidth(Region.USE_PREF_SIZE);
+        searchBtn.setOnAction(e -> refreshAccounts());
+        Button clear = new Button("Clear");
+        clear.getStyleClass().add("pill-outline");
+        clear.setMinWidth(Region.USE_PREF_SIZE);
+        clear.setOnAction(e -> accountSearch.clear());
+        HBox searchRow = new HBox(8, accountSearch, searchBtn, clear);
+        searchRow.setAlignment(Pos.CENTER_LEFT);
+        accountList.setId("account-list");
+        VBox card = new VBox(14, top, searchRow, accountList);
+        card.getStyleClass().add("apple-card");
+        return card;
+    }
+
+    /** Its own card under Accounts: the permanent activity record. */
+    private Node activityCard() {
+        Label title = new Label("Everything the admin changed");
+        title.getStyleClass().add("step-title");
+        Label sub = new Label("Status changes, days off, and accounts created, removed or restored. The 5 latest are shown; "
+                + "use Search or History to see them all. It can't be edited or deleted.");
+        sub.getStyleClass().add("summary-muted");
+        sub.setWrapText(true);
+        activityList.setId("activity-record");
+        VBox card = new VBox(14, new VBox(2, title, sub), activityList);
+        card.getStyleClass().addAll("apple-card", "activity-card");
+        return card;
+    }
+
+    private void refreshAccounts() {
+        if (main.getRole() != Role.ADMIN) return;
+        accountList.getChildren().clear();
+        String q = accountSearch.getText() == null ? "" : accountSearch.getText().trim().toLowerCase();
+        // Staff logins: built-in demo ones (unless removed) and the ones the admin added
+        java.util.List<Node> staffRows = new java.util.ArrayList<>();
+        int staffCount = 0, customerCount = 0;
+        String[][] demoStaff = {{"admin", "Administrator"}, {"receptionist", "Receptionist"}, {"staff", "Staff"}};
+        for (String[] d : demoStaff) {
+            if (StaffData.loginRemoved(d[0])) continue;
+            String who = StaffData.ACCOUNTS.get(d[0]);
+            StaffData.Staff st = StaffData.find(who);
+            if (st == null) continue;
+            staffCount++;
+            if (matches(q, who, d[0], d[1], st.job())) staffRows.add(accountRow(who, d[0], d[1], true));
+        }
+        for (StaffData.Account a : StaffData.CREATED.values()) {
+            if (a.role == Role.CUSTOMER) continue;
+            staffCount++;
+            if (matches(q, a.name, a.username, roleName(a.role), a.job)) staffRows.add(accountRow(a.name, a.username, roleName(a.role), false));
+        }
+        // Customer logins
+        java.util.List<Node> customerRows = new java.util.ArrayList<>();
+        if (!StaffData.loginRemoved("customer")) {
+            customerCount++;
+            if (matches(q, "Demo customer", "customer")) customerRows.add(accountRow("Demo customer", "customer", "Customer", true));
+        }
+        for (String u : new java.util.TreeSet<>(LoginPanel.customerAccounts().keySet())) {
+            customerCount++;
+            if (matches(q, u)) customerRows.add(accountRow(u, u, "Customer", false));
+        }
+        // Removed (newest first)
+        java.util.List<Node> removedRows = new java.util.ArrayList<>();
+        for (int i = StaffData.REMOVED.size() - 1; i >= 0; i--) {
+            StaffData.Removed r = StaffData.REMOVED.get(i);
+            if (matches(q, String.join(" ", keptLines(r)), r.name, r.kind, String.join(" ", r.usernames()))) removedRows.add(removedRow(r));
+        }
+        accountTabs.get("Staff").setText("Staff (" + staffCount + ")");
+        accountTabs.get("Customers").setText("Customers (" + customerCount + ")");
+        accountTabs.get("Removed").setText("Removed (" + StaffData.REMOVED.size() + ")");
+        java.util.List<Node> shown = switch (accountTab) {
+            case "Customers" -> customerRows;
+            case "Removed" -> removedRows;
+            default -> staffRows;
+        };
+        accountList.getChildren().addAll(shown);
+        if (shown.isEmpty()) {
+            Label none = new Label(!q.isEmpty() ? "Nothing matches \"" + accountSearch.getText().trim() + "\"."
+                    : accountTab.equals("Removed") ? "Nobody has been removed."
+                    : "No accounts here yet.");
+            none.getStyleClass().add("summary-muted");
+            accountList.getChildren().add(none);
+        }
+        accountSummary.setText(switch (accountTab) {
+            case "Removed" -> "Removed: data kept, can be restored or deleted.";
+            default -> (staffCount + customerCount) + " accounts that can sign in";
+        });
+
+        java.util.List<String> lines = new java.util.ArrayList<>(StaffData.activity());
+        java.util.Collections.reverse(lines);   // newest first
+        showLatest(activityList, lines, "Activity record", "activity-history");
+        if (lines.isEmpty()) {
+            activityList.getChildren().clear();
+            Label none = new Label("Nothing recorded yet.");
+            none.getStyleClass().add("summary-muted");
+            activityList.getChildren().add(none);
+        }
+    }
+
+    // ---------- Records (Decision record, Activity record) ----------
+
+    /** One record line split up: date, time, who, what. */
+    private record LogLine(String date, String time, String by, String what) {
+        static LogLine of(String line) {
+            String[] parts = line.split("  ·  ", 3);
+            String stamp = parts[0];
+            int comma = stamp.indexOf(',');
+            String date = comma > 0 ? stamp.substring(0, comma) : stamp;
+            String time = comma > 0 ? stamp.substring(comma + 1).trim() : "";
+            return new LogLine(date, time, parts.length > 1 ? parts[1] : "", parts.length > 2 ? parts[2] : (parts.length > 1 ? "" : line));
+        }
+
+        /** Kind of change, for the colour and the filter chips. */
+        String kind() {
+            String w = what.toLowerCase();
+            if (w.startsWith("deleted")) return "Deleted";
+            if (w.startsWith("removed the status")) return "Status";
+            if (w.startsWith("removed")) return "Removed";
+            if (w.startsWith("created") || w.startsWith("restored")) return "Accounts";
+            if (w.contains("day off") || w.startsWith("requested") || w.contains("pending") || w.contains("approved") || w.contains("declined")) return "Time off";
+            if (w.contains("→")) return "Status";
+            return "Other";
+        }
+    }
+
+    private static final String[] LOG_KINDS = {"All", "Status", "Time off", "Accounts", "Removed", "Deleted"};
+
+    /** A record row: coloured dot, what happened (bold), and when / who under it, with a kind tag. */
+    private Node logRow(String line, boolean showDate) {
+        LogLine l = LogLine.of(line);
+        String kind = l.kind();
+        String tone = "log-" + kind.toLowerCase().replace(' ', '-');
+        javafx.scene.shape.Circle dot = new javafx.scene.shape.Circle(5);
+        dot.getStyleClass().addAll("log-dot", tone);
+        StackPane dotBox = new StackPane(dot);
+        dotBox.setMinWidth(16);
+        dotBox.setAlignment(Pos.TOP_CENTER);
+        dotBox.setPadding(new Insets(5, 0, 0, 0));
+        Label what = new Label(l.what().isBlank() ? line : l.what());
+        what.getStyleClass().add("log-what");
+        what.setWrapText(true);
+        Label meta = new Label((showDate ? l.date() + "  ·  " : "") + l.time() + (l.by().isBlank() ? "" : "  ·  " + l.by()));
+        meta.getStyleClass().add("log-meta");
+        VBox text = new VBox(2, what, meta);
+        HBox.setHgrow(text, Priority.ALWAYS);
+        Label tag = new Label(kind);
+        tag.getStyleClass().addAll("log-tag", tone);
+        tag.setMinWidth(Region.USE_PREF_SIZE);
+        HBox row = new HBox(12, dotBox, text, tag);
+        row.setAlignment(Pos.TOP_LEFT);
+        row.getStyleClass().add("log-row");
+        // Everyone named in the line gets a "View info" link (staff, customers, removed or deleted people).
+        HBox links = new HBox(10);
+        for (String person : peopleIn(l.what())) {
+            javafx.scene.control.Hyperlink info = new javafx.scene.control.Hyperlink("View info: " + person);
+            info.getStyleClass().add("record-link");
+            info.setOnAction(e -> viewPerson(person));
+            links.getChildren().add(info);
+        }
+        if (!links.getChildren().isEmpty()) text.getChildren().add(links);
+        return row;
+    }
+
+    /** Names (or customer usernames) mentioned in a record line, at most 2. */
+    private static java.util.List<String> peopleIn(String what) {
+        java.util.LinkedHashSet<String> found = new java.util.LinkedHashSet<>();
+        java.util.List<String> names = new java.util.ArrayList<>();
+        for (StaffData.Staff t : StaffData.TEAM) names.add(t.name());
+        for (StaffData.Removed r : StaffData.REMOVED) names.add(r.name);
+        for (StaffData.Deleted d : StaffData.DELETED) names.add(d.name);
+        for (StaffData.Account a : StaffData.CREATED.values()) names.add(a.name);
+        names.sort((x, y) -> y.length() - x.length());   // longest first, so "Lea Tan" beats "Lea"
+        for (String n : names) {
+            if (found.size() >= 2) break;
+            if (!n.isBlank() && what.contains(n) && found.stream().noneMatch(f -> f.contains(n))) found.add(n);
+        }
+        if (found.size() < 2) {
+            for (String u : LoginPanel.customerAccounts().keySet()) {
+                if (what.contains("@" + u + " ") || what.endsWith("@" + u) || what.contains("@" + u + ")")) found.add(u);
+            }
+        }
+        return new java.util.ArrayList<>(found);
+    }
+
+    /** Show what the system knows about a person, wherever they are now. */
+    private void viewPerson(String name) {
+        for (StaffData.Deleted d : StaffData.DELETED) {
+            if (d.name.equals(name)) {
+                java.util.List<String> lines = new java.util.ArrayList<>();
+                lines.add("Deleted: " + d.deletedAt + " by " + d.deletedBy);
+                lines.addAll(d.info);
+                showInfo(d.name, "Deleted for good. This info can't be restored, edited or deleted.", lines, null);
+                return;
+            }
+        }
+        for (StaffData.Removed r : StaffData.REMOVED) {
+            if (r.name.equals(name)) {
+                showRemovedData(r);
+                return;
+            }
+        }
+        StaffData.Staff s = StaffData.find(name);
+        if (s != null) {
+            java.util.List<String> lines = new java.util.ArrayList<>();
+            LocalTime now = LocalTime.now();
+            lines.add("Job: " + s.job());
+            lines.add("Shift: " + s.shift().label + "  \u00b7  " + s.shift().hours());
+            lines.add("Rest day: " + StaffData.restDay(s).getDisplayName(java.time.format.TextStyle.FULL, Locale.ENGLISH));
+            lines.add("Status now: " + s.status(now) + (s.manual() ? " (set by admin)" : " (by shift)"));
+            lines.add("Daily rate: " + Ui.money(StaffData.dailyRate(s.job())));
+            java.util.List<String> logins = new java.util.ArrayList<>();
+            for (java.util.Map.Entry<String, String> e : StaffData.ACCOUNTS.entrySet()) {
+                if (e.getValue().equals(s.name()) && !StaffData.loginRemoved(e.getKey())) logins.add("@" + e.getKey() + " (demo)");
+            }
+            for (StaffData.Account a : StaffData.CREATED.values()) {
+                if (a.name.equals(s.name())) logins.add("@" + a.username + " (" + roleName(a.role) + ", added " + a.createdAt + " by " + a.createdBy + ")");
+            }
+            lines.add("Logins: " + (logins.isEmpty() ? "none" : String.join(", ", logins)));
+            String group = MessageStore.groupOf(s);
+            if (group != null) lines.add("Group chat: " + MessageStore.GROUPS.getOrDefault(group, group));
+            java.util.List<StaffData.Absence> offs = StaffData.absencesFor(s.name());
+            lines.add("Time off (" + offs.size() + "):");
+            for (StaffData.Absence a : offs) {
+                lines.add("   " + a.date + "  \u00b7  " + a.reason + "  \u00b7  " + a.status
+                        + (a.substitute.isBlank() ? "" : "  \u00b7  covered by " + a.substitute));
+            }
+            int covers = 0;
+            for (StaffData.Absence a : StaffData.ABSENCES) if (a.substitute.equalsIgnoreCase(s.name())) covers++;
+            lines.add("Covering for others: " + covers + " shift" + (covers == 1 ? "" : "s"));
+            showInfo(s.name(), "Current team member. To change anything, use the Team list.", lines, null);
+            return;
+        }
+        if (LoginPanel.customerAccounts().containsKey(name)) {
+            java.util.List<String> lines = new java.util.ArrayList<>();
+            lines.add("Login: @" + name + " (customer)");
+            int count = 0;
+            java.util.List<String> rows = new java.util.ArrayList<>();
+            for (HotelData.Reservation r : HotelData.reservations) {
+                if (!name.equalsIgnoreCase(r.account)) continue;
+                count++;
+                rows.add("   #" + r.id + "  \u00b7  Room " + r.roomNumber + "  \u00b7  " + r.checkIn + " to " + r.checkOut + "  \u00b7  " + r.status);
+            }
+            lines.add("Bookings (" + count + "):");
+            lines.addAll(rows);
+            showInfo(name, "Customer account.", lines, null);
+            return;
+        }
+        Ui.message(this, "No info found for " + name + ".");
+    }
+
+    /** The newest 5 lines of a record, with Search and History buttons. */
+    private void showLatest(VBox box, java.util.List<String> newestFirst, String title, String id) {
+        box.getChildren().clear();
+        VBox rows = new VBox(0);
+        rows.getStyleClass().add("log-list");
+        for (int i = 0; i < Math.min(RECORD_SHOWN, newestFirst.size()); i++) rows.getChildren().add(logRow(newestFirst.get(i), true));
+        if (!newestFirst.isEmpty()) box.getChildren().add(rows);
+        if (!newestFirst.isEmpty()) {
+            java.util.List<String> copy = java.util.List.copyOf(newestFirst);
+            Button search = new Button("⌕  Search");
+            search.getStyleClass().add("record-history");
+            search.setId(id + "-search");
+            search.setMinWidth(Region.USE_PREF_SIZE);
+            search.setOnAction(e -> showHistory(title, copy, true));
+            Button history = new Button("History (" + copy.size() + ")");
+            history.getStyleClass().add("record-history");
+            history.setId(id);
+            history.setMinWidth(Region.USE_PREF_SIZE);
+            history.setOnAction(e -> showHistory(title, copy, false));
+            Label more = new Label(copy.size() > RECORD_SHOWN ? "Showing the latest " + RECORD_SHOWN + " of " + copy.size() : "");
+            more.getStyleClass().add("summary-muted");
+            Region gap = new Region();
+            HBox.setHgrow(gap, Priority.ALWAYS);
+            HBox bar = new HBox(8, more, gap, search, history);
+            bar.setAlignment(Pos.CENTER_LEFT);
+            bar.setPadding(new Insets(6, 0, 0, 0));
+            box.getChildren().add(bar);
+        }
+    }
+
+    /** The whole record in a window: search box, kind filters, grouped by day (read-only). */
+    private void showHistory(String title, java.util.List<String> newestFirst, boolean focusSearch) {
+        javafx.scene.control.Dialog<javafx.scene.control.ButtonType> dialog = new javafx.scene.control.Dialog<>();
+        dialog.setTitle(title);
+        Ui.prepareDialog(dialog, this);
+        Label head = new Label(title);
+        head.getStyleClass().add("sheet-title");
+        Label sub = new Label(newestFirst.size() + " entries, newest first  ·  can't be edited or deleted");
+        sub.getStyleClass().add("sheet-sub");
+
+        javafx.scene.control.TextField find = new javafx.scene.control.TextField();
+        find.setPromptText("Search name, action or date…");
+        find.setId("history-search");
+        find.getStyleClass().add("account-search");
+        HBox.setHgrow(find, Priority.ALWAYS);
+        Button go = new Button("Search");
+        go.getStyleClass().add("pill-primary-small");
+        go.setId("history-search-button");
+        go.setMinWidth(Region.USE_PREF_SIZE);
+        Button clear = new Button("Clear");
+        clear.getStyleClass().add("pill-outline");
+        clear.setMinWidth(Region.USE_PREF_SIZE);
+        HBox searchRow = new HBox(8, find, go, clear);
+        searchRow.setAlignment(Pos.CENTER_LEFT);
+
+        String[] kind = {"All"};
+        HBox chips = new HBox(6);
+        javafx.scene.control.ToggleGroup group = new javafx.scene.control.ToggleGroup();
+        Label count = new Label();
+        count.getStyleClass().add("summary-muted");
+        VBox list = new VBox(0);
+        list.getStyleClass().add("log-list");
+        Runnable fill = () -> {
+            String q = find.getText() == null ? "" : find.getText().trim().toLowerCase();
+            list.getChildren().clear();
+            String lastDay = null;
+            int n = 0;
+            for (String line : newestFirst) {
+                LogLine l = LogLine.of(line);
+                if (!kind[0].equals("All") && !l.kind().equals(kind[0])) continue;
+                if (!q.isEmpty() && !line.toLowerCase().contains(q)) continue;
+                if (!l.date().equals(lastDay)) {
+                    Label d = new Label(dayHeading(l.date()));
+                    d.getStyleClass().add("log-day");
+                    list.getChildren().add(d);
+                    lastDay = l.date();
+                }
+                list.getChildren().add(logRow(line, false));
+                n++;
+            }
+            count.setText(n == newestFirst.size() ? n + " entries" : n + " of " + newestFirst.size() + " entries");
+            if (n == 0) {
+                Label none = new Label(q.isEmpty() ? "Nothing here." : "Nothing matches \"" + find.getText().trim() + "\".");
+                none.getStyleClass().add("summary-muted");
+                none.setPadding(new Insets(12, 0, 0, 4));
+                list.getChildren().add(none);
+            }
+        };
+        for (String k : LOG_KINDS) {
+            javafx.scene.control.ToggleButton chip = new javafx.scene.control.ToggleButton(k);
+            chip.getStyleClass().add("filter-chip");
+            chip.setToggleGroup(group);
+            chip.setMinWidth(Region.USE_PREF_SIZE);
+            chip.setSelected(k.equals("All"));
+            chip.setOnAction(e -> {
+                if (!chip.isSelected()) chip.setSelected(true);
+                kind[0] = k;
+                fill.run();
+            });
+            chips.getChildren().add(chip);
+        }
+        Region gap = new Region();
+        HBox.setHgrow(gap, Priority.ALWAYS);
+        HBox chipRow = new HBox(8, chips, gap, count);
+        chipRow.setAlignment(Pos.CENTER_LEFT);
+        go.setOnAction(e -> fill.run());
+        find.setOnAction(e -> fill.run());
+        find.textProperty().addListener((o, a, b) -> fill.run());
+        clear.setOnAction(e -> find.clear());
+        fill.run();
+
+        javafx.scene.control.ScrollPane scroll = new javafx.scene.control.ScrollPane(list);
+        scroll.setFitToWidth(true);
+        scroll.setPrefViewportHeight(380);
+        scroll.getStyleClass().add("history-scroll");
+        VBox content = new VBox(12, new VBox(2, head, sub), searchRow, chipRow, scroll);
+        content.setPrefWidth(680);
+        dialog.getDialogPane().getStyleClass().add("sheet");
+        dialog.getDialogPane().setContent(content);
+        dialog.getDialogPane().getButtonTypes().add(
+                new javafx.scene.control.ButtonType("Close", javafx.scene.control.ButtonBar.ButtonData.CANCEL_CLOSE));
+        if (focusSearch) javafx.application.Platform.runLater(find::requestFocus);
+        dialog.showAndWait();
+    }
+
+    /** "Today", "Yesterday" or the date. */
+    private static String dayHeading(String date) {
+        try {
+            LocalDate d = LocalDate.parse(date, DateTimeFormatter.ofPattern("d MMM yyyy", Locale.ENGLISH));
+            if (d.equals(LocalDate.now())) return "Today  ·  " + date;
+            if (d.equals(LocalDate.now().minusDays(1))) return "Yesterday  ·  " + date;
+        } catch (Exception ignored) {
+            // not a date: show as is
+        }
+        return date;
+    }
+
+    private static String roleName(Role role) {
+        return switch (role) {
+            case ADMIN -> "Administrator";
+            case RECEPTIONIST -> "Receptionist";
+            case EMPLOYEE -> "Staff";
+            case CUSTOMER -> "Customer";
+        };
+    }
+
+    private Node accountRow(String name, String username, String role, boolean demo) {
+        String[] parts = name.split(" ");
+        Label avatar = new Label((parts[0].substring(0, 1) + (parts.length > 1 ? parts[parts.length - 1].substring(0, 1) : "")).toUpperCase());
+        avatar.getStyleClass().addAll("staff-avatar", "avatar-" + Math.abs(name.hashCode() % 5));
+        avatar.setMinSize(38, 38);
+        avatar.setMaxSize(38, 38);
+        avatar.setAlignment(Pos.CENTER);
+        Label n = new Label(name);
+        n.getStyleClass().add("staff-name");
+        Label u = new Label("@" + username + "  \u00b7  " + role);
+        u.getStyleClass().add("staff-job");
+        VBox who = new VBox(1, n, u);
+        HBox.setHgrow(who, Priority.ALWAYS);
+        HBox row = new HBox(14, avatar, who);
+        row.setAlignment(Pos.CENTER_LEFT);
+        row.getStyleClass().add("staff-row");
+        if (demo) {
+            Label tag = new Label("Demo");
+            tag.getStyleClass().add("account-demo");
+            tag.setTooltip(new javafx.scene.control.Tooltip("Built-in demo login"));
+            row.getChildren().add(tag);
+        }
+        if (name.equalsIgnoreCase(adminName()) && !role.equals("Customer")) {
+            Label you = new Label("You");
+            you.getStyleClass().add("account-demo");
+            you.setTooltip(new javafx.scene.control.Tooltip("You can't remove the account you're signed in with."));
+            row.getChildren().add(you);
+        } else {
+            Button remove = new Button("Remove");
+            remove.getStyleClass().add("staff-remove");
+            remove.setId("account-remove-" + username);
+            remove.setMinWidth(Region.USE_PREF_SIZE);
+            remove.setOnAction(e -> removeAccount(username, name, role, demo));
+            row.getChildren().add(remove);
+        }
+        return row;
+    }
+
+    private static boolean matches(String q, String... fields) {
+        if (q.isEmpty()) return true;
+        for (String f : fields) if (f != null && f.toLowerCase().contains(q)) return true;
+        return false;
+    }
+
+    private void deleteForGood(StaffData.Removed r) {
+        if (!Ui.confirm(this, "Delete " + r.name, "Delete " + r.name + " for good? They can't be restored. "
+                + "Their time off and chats are deleted. A short info sheet stays in the Activity record.")) return;
+        StaffData.deleteForGood(r, keptLines(r), adminName());
+        StaffData.logActivity(adminName(), "Deleted " + r.name + " for good"
+                + (r.usernames().isEmpty() ? "" : " (@" + String.join(", @", r.usernames()) + ")"));
+        DataStore.save();
+        refreshAccounts();
+        Ui.message(this, "Deleted " + r.name + " for good.");
+    }
+
+    private Node removedRow(StaffData.Removed r) {
+        String[] parts = r.name.split(" ");
+        Label avatar = new Label((parts[0].substring(0, 1) + (parts.length > 1 ? parts[parts.length - 1].substring(0, 1) : "")).toUpperCase());
+        avatar.getStyleClass().addAll("staff-avatar", "avatar-removed");
+        avatar.setMinSize(38, 38);
+        avatar.setMaxSize(38, 38);
+        avatar.setAlignment(Pos.CENTER);
+        Label n = new Label(r.name);
+        n.getStyleClass().add("staff-name");
+        String what = r.kind.equals("Customer") ? "Customer" : r.staff != null ? r.staff.job() : "Staff";
+        java.util.List<String> users = r.usernames();
+        Label u = new Label((users.isEmpty() ? "" : "@" + String.join(", @", users) + "  \u00b7  ") + what
+                + "  \u00b7  removed " + r.removedAt + " by " + r.removedBy);
+        u.getStyleClass().add("staff-job");
+        u.setWrapText(true);
+        VBox who = new VBox(1, n, u);
+        HBox.setHgrow(who, Priority.ALWAYS);
+        Button view = new Button("View data");
+        view.getStyleClass().add("record-history");
+        view.setMinWidth(Region.USE_PREF_SIZE);
+        view.setOnAction(e -> showRemovedData(r));
+        Button restore = new Button("Restore");
+        restore.getStyleClass().add("staff-dayoff");
+        restore.setId("account-restore-" + r.name.toLowerCase().replace(' ', '-'));
+        restore.setMinWidth(Region.USE_PREF_SIZE);
+        restore.setOnAction(e -> restoreRemoved(r));
+        Button delete = new Button("Delete");
+        delete.getStyleClass().add("staff-remove");
+        delete.setId("account-delete-" + r.name.toLowerCase().replace(' ', '-'));
+        delete.setMinWidth(Region.USE_PREF_SIZE);
+        delete.setOnAction(e -> deleteForGood(r));
+        HBox row = new HBox(14, avatar, who, view, restore, delete);
+        row.setAlignment(Pos.CENTER_LEFT);
+        row.getStyleClass().addAll("staff-row", "removed-row");
+        return row;
+    }
+
+    /** Everything kept about a removed person, as text lines. */
+    private static java.util.List<String> keptLines(StaffData.Removed r) {
+        java.util.List<String> lines = new java.util.ArrayList<>();
+        lines.add("Removed: " + r.removedAt + " by " + r.removedBy);
+        java.util.List<String> users = r.usernames();
+        lines.add("Logins: " + (users.isEmpty() ? "none" : "@" + String.join(", @", users)) + " (turned off)");
+        if (r.staff != null) {
+            lines.add("Job: " + r.staff.job());
+            lines.add("Shift: " + r.staff.shift().label + "  \u00b7  " + r.staff.shift().hours());
+        }
+        if (r.status != null) lines.add("Status set by admin: " + r.status);
+        if (r.kind.equals("Customer")) {
+            int bookings = 0;
+            String acc = r.customerUser != null ? r.customerUser : "customer";
+            for (HotelData.Reservation res : HotelData.reservations) if (acc.equalsIgnoreCase(res.account)) bookings++;
+            lines.add("Bookings kept in the records: " + bookings);
+        }
+        if (!r.absences.isEmpty()) {
+            lines.add("Time off (" + r.absences.size() + "):");
+            for (StaffData.Absence a : r.absences) {
+                lines.add("   " + a.date + "  \u00b7  " + a.reason + "  \u00b7  " + a.status
+                        + (a.substitute.isBlank() ? "" : "  \u00b7  covered by " + a.substitute));
+            }
+        }
+        if (!r.chats.isEmpty()) {
+            lines.add("Chats (" + r.chats.size() + "):");
+            r.chats.forEach((id, msgs) -> {
+                java.util.List<String> who = MessageStore.participants(id);
+                String other = who.stream().filter(p -> !p.equalsIgnoreCase(r.name)).findFirst().orElse(id);
+                lines.add("   with " + other + "  \u00b7  " + msgs.size() + " messages"
+                        + (msgs.isEmpty() ? "" : "  \u00b7  last: \"" + shorten(msgs.get(msgs.size() - 1).text) + "\""));
+            });
+        }
+        return lines;
+    }
+
+    /** Everything kept about a removed person (read-only), with Restore. */
+    private void showRemovedData(StaffData.Removed r) {
+        showInfo(r.name, "Removed from the system. This data is kept so you can check it or restore the account.",
+                keptLines(r), () -> restoreRemoved(r));
+    }
+
+    /** A read-only info window with a search box. onRestore may be null. */
+    private void showInfo(String name, String subtitle, java.util.List<String> lines, Runnable onRestore) {
+        javafx.scene.control.Dialog<javafx.scene.control.ButtonType> dialog = new javafx.scene.control.Dialog<>();
+        dialog.setTitle("Info");
+        Ui.prepareDialog(dialog, this);
+        Label head = new Label(name);
+        head.getStyleClass().add("sheet-title");
+        Label sub = new Label(subtitle);
+        sub.getStyleClass().add("sheet-sub");
+        sub.setWrapText(true);
+        javafx.scene.control.TextField find = new javafx.scene.control.TextField();
+        find.setPromptText("Search this info\u2026");
+        find.setId("info-search");
+        find.getStyleClass().add("account-search");
+        HBox.setHgrow(find, Priority.ALWAYS);
+        VBox list = new VBox(4);
+        Runnable fill = () -> {
+            String q = find.getText() == null ? "" : find.getText().trim().toLowerCase();
+            list.getChildren().clear();
+            for (String l : lines) {
+                if (!q.isEmpty() && !l.toLowerCase().contains(q)) continue;
+                Label x = new Label(l);
+                x.getStyleClass().add(l.startsWith("   ") ? "record-line" : "kept-line");
+                x.setWrapText(true);
+                list.getChildren().add(x);
+            }
+            if (list.getChildren().isEmpty()) {
+                Label none = new Label("Nothing matches.");
+                none.getStyleClass().add("summary-muted");
+                list.getChildren().add(none);
+            }
+        };
+        Button go = new Button("Search");
+        go.getStyleClass().add("record-history");
+        go.setMinWidth(Region.USE_PREF_SIZE);
+        go.setOnAction(e -> fill.run());
+        find.setOnAction(e -> fill.run());
+        find.textProperty().addListener((o, a, b) -> fill.run());
+        fill.run();
+        HBox searchRow = new HBox(8, find, go);
+        searchRow.setAlignment(Pos.CENTER_LEFT);
+        javafx.scene.control.ScrollPane scroll = new javafx.scene.control.ScrollPane(list);
+        scroll.setFitToWidth(true);
+        scroll.setPrefViewportHeight(320);
+        scroll.getStyleClass().add("history-scroll");
+        VBox content = new VBox(10, new VBox(2, head, sub), searchRow, scroll);
+        content.setPrefWidth(540);
+        dialog.getDialogPane().getStyleClass().add("sheet");
+        dialog.getDialogPane().setContent(content);
+        dialog.getDialogPane().getButtonTypes().add(
+                new javafx.scene.control.ButtonType("Close", javafx.scene.control.ButtonBar.ButtonData.CANCEL_CLOSE));
+        javafx.scene.control.ButtonType restore = new javafx.scene.control.ButtonType("Restore", javafx.scene.control.ButtonBar.ButtonData.OK_DONE);
+        if (onRestore != null) dialog.getDialogPane().getButtonTypes().add(restore);
+        if (dialog.showAndWait().filter(b -> b == restore).isPresent() && onRestore != null) onRestore.run();
+    }
+
+    private static String shorten(String text) {
+        return text.length() > 40 ? text.substring(0, 40) + "\u2026" : text;
+    }
+
+    private void restoreRemoved(StaffData.Removed r) {
+        for (String u : r.usernames()) {
+            if (!StaffData.ACCOUNTS.containsKey(u) && LoginPanel.usernameTaken(u)) {
+                Ui.message(this, "Can't restore: the username @" + u + " is now used by another account.");
+                return;
+            }
+        }
+        if (r.staff != null && StaffData.find(r.staff.name()) != null) {
+            Ui.message(this, "Can't restore: someone named " + r.name + " is already on the team.");
+            return;
+        }
+        StaffData.restore(r);
+        StaffData.logActivity(adminName(), "Restored " + r.name + (r.usernames().isEmpty() ? "" : " (@" + String.join(", @", r.usernames()) + ")"));
         DataStore.save();
         refreshTeam();
+        refreshTimeOff();
+        refreshAccounts();
+        main.refreshMessageBadge();
+        Ui.message(this, r.name + " is back, with all their kept data.");
+    }
+
+    /** Remove a team member from the team list (and the whole system). Their data is kept. */
+    private void removePerson(String name) {
+        if (!Ui.confirm(this, "Remove " + name, "Remove " + name + " from the system? They disappear from the team list, "
+                + "time off and chats, and any login they have stops working. Their data is kept under Accounts \u203a Removed, "
+                + "where you can restore them.")) return;
+        StaffData.Removed r = StaffData.removePerson(name, adminName());
+        StaffData.logActivity(adminName(), "Removed " + name + " from the system"
+                + (r.usernames().isEmpty() ? "" : " (logins @" + String.join(", @", r.usernames()) + " turned off)"));
+        afterRemove(name);
+    }
+
+    private void afterRemove(String name) {
+        DataStore.save();
+        refreshTeam();
+        refreshTimeOff();
+        refreshAccounts();
+        main.refreshMessageBadge();
+        Ui.message(this, "Removed " + name + ". Their data is kept under Accounts \u203a Removed.");
+    }
+
+    private void removeAccount(String username, String name, String role, boolean demo) {
+        if (!Ui.confirm(this, "Remove account", "Remove " + name + "'s account (@" + username + ")? "
+                + (role.equals("Customer") ? "They won't be able to sign in. Their bookings stay in the records."
+                        : "They disappear from the team list, time off and chats, and can't sign in.")
+                + " Their data is kept under Removed, where you can restore it.")) return;
+        if (role.equals("Customer")) {
+            String pass = demo ? "customer123" : LoginPanel.customerAccounts().remove(username);
+            StaffData.removeCustomer(username, pass, demo, adminName());
+        } else {
+            StaffData.removePerson(name, adminName());
+        }
+        StaffData.logActivity(adminName(), "Removed the " + role.toLowerCase() + " account @" + username + " (" + name + ")");
+        afterRemove(name);
+    }
+
+    private void createAccount() {
+        javafx.scene.control.TextField name = new javafx.scene.control.TextField();
+        name.setId("account-name");
+        name.setPromptText("e.g. Maria Santos");
+        javafx.scene.control.TextField user = new javafx.scene.control.TextField();
+        user.setId("account-username");
+        user.setPromptText("e.g. maria");
+        javafx.scene.control.PasswordField pass = new javafx.scene.control.PasswordField();
+        pass.setId("account-password");
+        pass.setPromptText("At least 6 characters");
+        javafx.scene.control.ComboBox<String> type = new javafx.scene.control.ComboBox<>();
+        type.getItems().addAll("Staff", "Receptionist", "Administrator", "Customer");
+        type.setValue("Staff");
+        type.setId("account-type");
+        javafx.scene.control.TextField job = new javafx.scene.control.TextField("Housekeeping");
+        job.setId("account-job");
+        javafx.scene.control.ComboBox<StaffData.Shift> shift = new javafx.scene.control.ComboBox<>();
+        shift.getItems().addAll(StaffData.Shift.values());
+        shift.setValue(StaffData.Shift.MORNING);
+        shift.setId("account-shift");
+        shift.setConverter(new javafx.util.StringConverter<>() {
+            @Override public String toString(StaffData.Shift sh) { return sh == null ? "" : sh.label + "  \u00b7  " + sh.hours(); }
+            @Override public StaffData.Shift fromString(String text) { return null; }
+        });
+        VBox jobField = field("Job", job);
+        VBox shiftField = field("Shift", shift);
+        type.valueProperty().addListener((o, a, b) -> {
+            boolean staff = !"Customer".equals(b);
+            jobField.setVisible(staff);
+            jobField.setManaged(staff);
+            shiftField.setVisible(staff);
+            shiftField.setManaged(staff);
+            if ("Receptionist".equals(b)) job.setText("Receptionist");
+            else if ("Administrator".equals(b)) job.setText("Manager");
+            else if ("Staff".equals(b) && (job.getText().equals("Receptionist") || job.getText().equals("Manager"))) job.setText("Housekeeping");
+        });
+        for (Region r : java.util.List.of(name, user, pass, type, job, shift)) r.setMaxWidth(Double.MAX_VALUE);
+
+        javafx.scene.control.Dialog<javafx.scene.control.ButtonType> dialog = new javafx.scene.control.Dialog<>();
+        dialog.setTitle("New account");
+        Ui.prepareDialog(dialog, this);
+        Label title = new Label("New account");
+        title.getStyleClass().add("sheet-title");
+        Label hint = new Label("Staff, receptionists and administrators also join the team list. Use the username and password to sign in.");
+        hint.getStyleClass().add("sheet-sub");
+        hint.setWrapText(true);
+        VBox content = new VBox(12, title, field("Account type", type), field("Full name", name), field("Username", user),
+                field("Password", pass), jobField, shiftField, hint);
+        content.setPrefWidth(440);
+        dialog.getDialogPane().getStyleClass().add("sheet");
+        dialog.getDialogPane().setContent(content);
+        javafx.scene.control.ButtonType save = new javafx.scene.control.ButtonType("Create account", javafx.scene.control.ButtonBar.ButtonData.OK_DONE);
+        dialog.getDialogPane().getButtonTypes().addAll(
+                new javafx.scene.control.ButtonType("Cancel", javafx.scene.control.ButtonBar.ButtonData.CANCEL_CLOSE), save);
+        // Check the form before the dialog closes.
+        javafx.scene.Node ok = dialog.getDialogPane().lookupButton(save);
+        ok.addEventFilter(javafx.event.ActionEvent.ACTION, ev -> {
+            String problem = accountProblem(name.getText(), user.getText(), pass.getText(), type.getValue(), job.getText());
+            if (problem != null) {
+                ev.consume();
+                Ui.message(this, problem);
+            }
+        });
+        if (dialog.showAndWait().filter(b -> b == save).isEmpty()) return;
+
+        String u = user.getText().trim().toLowerCase();
+        String full = name.getText().trim().replaceAll("\\s+", " ");
+        String kind = type.getValue();
+        if (kind.equals("Customer")) {
+            LoginPanel.customerAccounts().put(u, pass.getText());
+        } else {
+            Role role = kind.equals("Receptionist") ? Role.RECEPTIONIST : kind.equals("Administrator") ? Role.ADMIN : Role.EMPLOYEE;
+            StaffData.addAccount(new StaffData.Account(u, pass.getText(), full, job.getText().trim(), shift.getValue(), role, adminName()));
+        }
+        StaffData.logActivity(adminName(), "Created the " + kind.toLowerCase() + " account @" + u
+                + (kind.equals("Customer") ? "" : " (" + full + ", " + job.getText().trim() + ")"));
+        DataStore.save();
+        refreshTeam();
+        refreshAccounts();
+        Ui.message(this, "Account created. " + (kind.equals("Customer") ? u : full) + " can sign in as \"" + u + "\".");
+    }
+
+    private static String accountProblem(String name, String user, String pass, String type, String job) {
+        String u = user.trim().toLowerCase();
+        if (!type.equals("Customer") && name.isBlank()) return "Please enter the full name.";
+        if (!type.equals("Customer") && StaffData.find(name.trim()) != null) return "Someone with that name is already on the team.";
+        if (!u.matches("[a-z0-9._-]{3,20}")) return "Username must be 3\u201320 letters, numbers, dots, dashes or underscores.";
+        if (LoginPanel.usernameTaken(u)) return "That username is already taken.";
+        if (pass.length() < 6) return "Password must be at least 6 characters.";
+        if (!type.equals("Customer") && job.isBlank()) return "Please enter the job.";
+        return null;
+    }
+
+    /** Admin gives an employee a day off. It is approved straight away and goes in the record. */
+    private void setDayOff(StaffData.Staff s) {
+        javafx.scene.control.DatePicker date = new javafx.scene.control.DatePicker(LocalDate.now().plusDays(1));
+        date.setId("dayoff-date");
+        date.setDayCellFactory(p -> new javafx.scene.control.DateCell() {
+            @Override public void updateItem(LocalDate d, boolean empty) {
+                super.updateItem(d, empty);
+                setDisable(empty || d.isBefore(LocalDate.now()));
+            }
+        });
+        javafx.scene.control.ComboBox<String> reason = new javafx.scene.control.ComboBox<>();
+        reason.getItems().addAll("Day off", "Rest day swap", "Vacation leave", "Sick", "Holiday", "Other");
+        reason.setValue("Day off");
+        reason.setId("dayoff-reason");
+        javafx.scene.control.ComboBox<String> sub = new javafx.scene.control.ComboBox<>();
+        sub.getItems().add("No one");
+        for (StaffData.Staff t : StaffData.TEAM) {
+            boolean sameKind = t.job().split(" ")[0].equalsIgnoreCase(s.job().split(" ")[0]);
+            if (!t.name().equals(s.name()) && sameKind && !t.onLeave()) sub.getItems().add(t.name() + " \u2014 " + t.job());
+        }
+        sub.setValue(sub.getItems().size() > 1 ? sub.getItems().get(1) : "No one");
+        sub.setId("dayoff-substitute");
+        for (Region r : java.util.List.of(date, reason, sub)) r.setMaxWidth(Double.MAX_VALUE);
+
+        javafx.scene.control.Dialog<javafx.scene.control.ButtonType> dialog = new javafx.scene.control.Dialog<>();
+        dialog.setTitle("Set day off");
+        Ui.prepareDialog(dialog, this);
+        Label title = new Label("Set a day off for " + s.name());
+        title.getStyleClass().add("sheet-title");
+        Label sub1 = new Label(s.job() + "  \u00b7  " + s.shift().label + " shift");
+        sub1.getStyleClass().add("sheet-sub");
+        Label hint = new Label("It's approved straight away, shows on their schedule, and they get a message.");
+        hint.getStyleClass().add("sheet-sub");
+        hint.setWrapText(true);
+        VBox content = new VBox(12, new VBox(2, title, sub1), field("Date", date), field("Reason", reason),
+                field("Who covers the shift?", sub), hint);
+        content.setPrefWidth(440);
+        dialog.getDialogPane().getStyleClass().add("sheet");
+        dialog.getDialogPane().setContent(content);
+        javafx.scene.control.ButtonType save = new javafx.scene.control.ButtonType("Set day off", javafx.scene.control.ButtonBar.ButtonData.OK_DONE);
+        dialog.getDialogPane().getButtonTypes().addAll(
+                new javafx.scene.control.ButtonType("Cancel", javafx.scene.control.ButtonBar.ButtonData.CANCEL_CLOSE), save);
+        if (dialog.showAndWait().filter(b -> b == save).isEmpty() || date.getValue() == null) return;
+
+        String day = date.getValue().format(DateTimeFormatter.ofPattern("EEE, d MMM", Locale.ENGLISH));
+        for (StaffData.Absence a : StaffData.ABSENCES) {
+            if (a.staff.equals(s.name()) && a.date.equals(date.getValue().toString()) && a.status.equals("Approved")) {
+                Ui.message(this, s.name() + " is already off on " + day + ".");
+                return;
+            }
+        }
+        StaffData.Staff admin = StaffData.forAccount(main.getSignedInUser());
+        String from = admin != null ? admin.name() : "Andrea Villanueva";
+        String substitute = sub.getValue() == null || sub.getValue().equals("No one") ? "" : sub.getValue().split(" \u2014 ")[0];
+        StaffData.Absence off = new StaffData.Absence(s.name(), date.getValue().toString(), reason.getValue(), substitute, "Approved");
+        off.addRecord(from, "Day off set by admin" + (substitute.isBlank() ? "" : " (substitute: " + substitute + ")"));
+        StaffData.ABSENCES.add(off);
+        StaffData.logActivity(from, "Set a day off for " + s.name() + " on " + day + (substitute.isBlank() ? "" : " (" + substitute + " covers)"));
+        java.time.LocalDateTime now = java.time.LocalDateTime.now();
+        MessageStore.add(MessageStore.dm(from, s.name()), from, "I've given you a day off on " + day + " (" + reason.getValue().toLowerCase() + ")."
+                + (substitute.isBlank() ? "" : " " + substitute + " will cover your shift."), now);
+        if (!substitute.isBlank()) {
+            MessageStore.add(MessageStore.dm(from, substitute), from, "Hi! Could you cover " + s.name() + "'s "
+                    + s.shift().label.toLowerCase() + " shift on " + day + "? They have the day off.", now);
+        }
+        DataStore.save();
+        refreshTimeOff();
+        refreshTeam();
+        refreshAccounts();
+        main.refreshMessageBadge();
+        Ui.message(this, s.name() + " is off on " + day + ". It's on their schedule and they got a message.");
+    }
+
+    private static VBox field(String caption, Node control) {
+        Label l = new Label(caption);
+        l.getStyleClass().add("field-label");
+        return new VBox(4, l, control);
+    }
+
+    /** Admin changed someone's status (null = back to automatic, by shift). Saved straight away. */
+    private void setStaffStatus(StaffData.Staff s, String status) {
+        String before = s.status(LocalTime.now());
+        if (status == null) StaffData.OVERRIDES.remove(s.name());
+        else StaffData.OVERRIDES.put(s.name(), status);
+        StaffData.logActivity(adminName(), status == null
+                ? "Removed the status set for " + s.name() + " (was " + before + ", back to their shift)"
+                : s.name() + ": " + before + " \u2192 " + status);
+        DataStore.save();
+        refreshTeam();
+        refreshAccounts();
+    }
+
+    private String adminName() {
+        StaffData.Staff admin = StaffData.forAccount(main.getSignedInUser());
+        return admin != null ? admin.name() : "Administrator";
     }
 
     private static Label metric(String id) {
@@ -405,6 +1505,9 @@ public class Dashboard extends VBox {
         availableRooms.setText(String.valueOf(HotelData.countRooms("Available")));
         reservedRooms.setText(String.valueOf(HotelData.countRooms("Reserved")));
         occupiedRooms.setText(String.valueOf(HotelData.countRooms("Occupied")));
+        if (main.getRole() == Role.ADMIN) {
+            for (StaffData.Absence a : StaffData.ABSENCES) if (a.status.equals("Pending")) waiting++;
+        }
         pending.setText(String.valueOf(waiting));
         arrivals.setText(String.valueOf(in));
         departures.setText(String.valueOf(out));
@@ -428,5 +1531,7 @@ public class Dashboard extends VBox {
         fillMonths(sparkMonths);
         fillMonths(sparkMonths2);
         refreshTeam();
+        refreshTimeOff();   // time-off requests from staff (admin)
+        refreshAccounts();  // accounts and activity record (admin)
     }
 }

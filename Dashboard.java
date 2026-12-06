@@ -46,6 +46,10 @@ public class Dashboard extends VBox {
     private final VBox teamList = new VBox(2);
     private final Label teamSummary = new Label();
     private String teamFilter = "All";
+    private final MonthSummary monthSummary = new MonthSummary();   // bookings, paid and cancelled this month
+    private boolean teamExpanded;
+    private static final int TEAM_SHOWN = 15;
+    private final javafx.scene.control.TextField teamSearch = new javafx.scene.control.TextField();
     // Time-off requests (admin approves)
     private final VBox timeOffList = new VBox(4);
     private Node timeOffCard;
@@ -83,12 +87,13 @@ public class Dashboard extends VBox {
         Region shade = new Region();
         shade.getStyleClass().add("history-hero-shade");
         shade.setMouseTransparent(true);
-        Label date = new Label(LocalDate.now().format(DateTimeFormatter.ofPattern("EEEE, d MMMM yyyy", Locale.ENGLISH)).toUpperCase());
+        Label date = new Label(LocalDate.now().format(DateTimeFormatter.ofPattern("EEEE, d MMMM yyyy", Locale.ENGLISH)).toUpperCase()
+                + "  \u00b7  " + (admin ? "ADMINISTRATION" : "FRONT DESK"));
         date.getStyleClass().add("lobby-eyebrow");
         greeting.getStyleClass().add("history-hero-title");
         Label sub = new Label(admin
-                ? "Here's how the hotel is doing today: rooms, guests and revenue at a glance."
-                : "Here's today at the front desk: arrivals, departures and booking requests to approve.");
+                ? "Today's overview of the hotel: room status, guest movement and revenue."
+                : "Today's overview of the front desk: arrivals, departures and booking requests awaiting approval.");
         sub.getStyleClass().add("history-hero-sub");
         sub.setWrapText(true);
         sub.setMaxWidth(520);
@@ -101,8 +106,9 @@ public class Dashboard extends VBox {
                     action("View reports", () -> main.showPage("Reports")));
         } else {
             quick.getChildren().addAll(
-                    action("Approve requests", () -> main.showPage("Reservations")),
-                    action("Check guests in / out", () -> main.showPage("Reception")));
+                    action("Review booking requests", () -> main.showPage("Reservations")),
+                    action("Check-in / check-out", () -> main.showPage("Reception")),
+                    action("View records", () -> main.showPage("Records")));
         }
         VBox overlay = new VBox(16, text, quick);
         overlay.setPadding(new Insets(28, 30, 26, 30));
@@ -120,15 +126,15 @@ public class Dashboard extends VBox {
         hero.setClip(clip);
 
         // ---------- Tiles ----------
-        Label roomsTitle = sectionTitle("Rooms");
+        Label roomsTitle = sectionTitle("Room status");
         FlowPane roomTiles = new FlowPane(12, 12,
                 tile(I_ROOMS, "Total rooms", totalRooms, "tone-neutral"),
                 tile(I_CHECK, "Available", availableRooms, "tone-green"),
                 tile(I_CAL, "Reserved", reservedRooms, "tone-amber"),
                 tile(I_DOOR, "Occupied", occupiedRooms, "tone-blue"));
-        Label todayTitle = sectionTitle("Today");
+        Label todayTitle = sectionTitle(admin ? "Today" : "Today at the front desk");
         FlowPane todayTiles = new FlowPane(12, 12,
-                tile(I_BELL, "Requests to approve", pending, "tone-amber"),
+                tile(I_BELL, "Pending approvals", pending, "tone-amber"),
                 tile(I_IN, "Arrivals today", arrivals, "tone-green"),
                 tile(I_OUT, "Departures today", departures, "tone-blue"));
         if (admin) {
@@ -138,13 +144,13 @@ public class Dashboard extends VBox {
         }
 
         // ---------- Mini graphs ----------
-        Label trendTitle = sectionTitle("Last 6 months");
+        Label trendTitle = sectionTitle("Trends  \u00b7  last 6 months");
         HBox trends = new HBox(16, sparkCard("Bookings", bookingsNow, bookingsDelta, bookingsSpark, sparkMonths),
                 sparkCard(admin ? "Booking revenue" : "Booking value", revenueNow, revenueDelta, revenueSpark, sparkMonths2));
         for (Node n : trends.getChildren()) HBox.setHgrow(n, Priority.ALWAYS);
 
         // ---------- Team ----------
-        Label teamTitle = sectionTitle("Team");
+        Label teamTitle = sectionTitle(admin ? "Team" : "Team on shift");
         Node team = teamCard();
         Label requestsTitle = timeOffTitle;
         requestsTitle.setText("Time-off requests");
@@ -166,8 +172,18 @@ public class Dashboard extends VBox {
         offCard.setVisible(showRequests);
         offCard.setManaged(showRequests);
 
-        getChildren().addAll(hero, roomsTitle, roomTiles, todayTitle, todayTiles, trendTitle, trends, teamTitle, offCard, team);
-        if (main.getRole() == Role.ADMIN) getChildren().addAll(sectionTitle("Accounts"), accountsCard(), sectionTitle("Activity"), activityCard());
+        if (admin) {
+            getChildren().addAll(hero, roomsTitle, roomTiles, todayTitle, todayTiles,
+                    sectionTitle("This month"), monthSummary, trendTitle, trends, teamTitle, offCard, team);
+        } else {
+            // Front desk: today's work first, then rooms, then the month and trends, then the team.
+            getChildren().addAll(hero, todayTitle, todayTiles, roomsTitle, roomTiles,
+                    sectionTitle("This month"), monthSummary, trendTitle, trends, teamTitle, offCard, team);
+        }
+        if (main.getRole() == Role.ADMIN) {
+            accountsCard();   // accounts now have their own page (Accounts tab); built here only for its helpers
+            getChildren().addAll(sectionTitle("Activity"), activityCard());
+        }
         refreshData();
 
         // Tiles pop in one after another.
@@ -282,8 +298,26 @@ public class Dashboard extends VBox {
         HBox.setHgrow(g, Priority.ALWAYS);
         HBox top = new HBox(12, teamSummary, g, filters);
         top.setAlignment(Pos.CENTER_LEFT);
+        // Search: name, job or shift
+        teamSearch.setPromptText("Search name, job or shift\u2026");
+        teamSearch.setId("team-search-box");
+        teamSearch.getStyleClass().add("account-search");
+        HBox.setHgrow(teamSearch, Priority.ALWAYS);
+        teamSearch.setOnAction(e -> refreshTeam());
+        teamSearch.textProperty().addListener((o, a, b) -> refreshTeam());
+        Button searchBtn = new Button("Search");
+        searchBtn.getStyleClass().add("history-search-btn");
+        searchBtn.setId("team-search-button");
+        searchBtn.setMinWidth(Region.USE_PREF_SIZE);
+        searchBtn.setOnAction(e -> refreshTeam());
+        Button clearBtn = new Button("Clear");
+        clearBtn.getStyleClass().add("pill-outline");
+        clearBtn.setMinWidth(Region.USE_PREF_SIZE);
+        clearBtn.setOnAction(e -> teamSearch.clear());
+        HBox searchRow = new HBox(8, teamSearch, searchBtn, clearBtn);
+        searchRow.setAlignment(Pos.CENTER_LEFT);
         teamList.setId("team-list");
-        VBox card = new VBox(14, top, teamList);
+        VBox card = new VBox(14, top, searchRow, teamList);
         card.getStyleClass().add("apple-card");
         return card;
     }
@@ -298,16 +332,46 @@ public class Dashboard extends VBox {
         // On duty first, then off duty, then on leave.
         java.util.List<StaffData.Staff> sorted = new java.util.ArrayList<>(StaffData.TEAM);
         sorted.sort(java.util.Comparator.comparingInt((StaffData.Staff s) -> s.active(now) ? 0 : s.onLeave() ? 2 : 1));
+        String q = teamSearch.getText() == null ? "" : teamSearch.getText().trim().toLowerCase(Locale.ROOT);
+        java.util.List<StaffData.Staff> matches = new java.util.ArrayList<>();
         for (StaffData.Staff s : sorted) {
             String status = s.status(now);
             if (!teamFilter.equals("All") && !teamFilter.equals(status)) continue;
-            teamList.getChildren().add(staffRow(s, status, main.getRole() == Role.ADMIN));
+            if (!q.isEmpty() && !(s.name() + " " + s.job() + " " + s.shift().label + " shift").toLowerCase(Locale.ROOT).contains(q)) continue;
+            matches.add(s);
         }
+        // More than 15: show 15 and a "See more" button.
+        int limit = teamExpanded ? matches.size() : Math.min(TEAM_SHOWN, matches.size());
+        for (int i = 0; i < limit; i++) {
+            StaffData.Staff s = matches.get(i);
+            teamList.getChildren().add(staffRow(s, s.status(now), main.getRole() == Role.ADMIN));
+        }
+        if (matches.size() > TEAM_SHOWN) {
+            Button more = new Button(teamExpanded ? "See less" : "See more (" + (matches.size() - TEAM_SHOWN) + " more)");
+            more.getStyleClass().add("record-history");
+            more.setId("team-see-more");
+            more.setOnAction(e -> { teamExpanded = !teamExpanded; refreshTeam(); });
+            HBox bar = new HBox(more);
+            bar.setAlignment(Pos.CENTER);
+            bar.setPadding(new Insets(6, 0, 0, 0));
+            teamList.getChildren().add(bar);
+        }
+        main.refreshIfBuilt("Team");   // the Team page shows the same people
         if (teamList.getChildren().isEmpty()) {
-            Label none = new Label("Nobody here right now.");
+            Label none = new Label(q.isEmpty() ? "Nobody here right now." : "Nobody matches \u201c" + teamSearch.getText().trim() + "\u201d.");
             none.getStyleClass().add("summary-muted");
             teamList.getChildren().add(none);
         }
+    }
+
+    /** Where pop-ups attach: this page, or the page on screen (when the Team page uses these rows). */
+    private Node owner() {
+        return getScene() != null ? this : main.screenRoot();
+    }
+
+    /** A staff row with the admin's controls (status menu, Set day off) for other pages, e.g. Team. */
+    Node staffRowFor(StaffData.Staff s) {
+        return staffRow(s, s.status(LocalTime.now()), main.getRole() == Role.ADMIN);
     }
 
     private Node staffRow(StaffData.Staff s, String status, boolean canEdit) {
@@ -559,7 +623,7 @@ public class Dashboard extends VBox {
         refreshTimeOff();
         refreshTeam();
         main.refreshMessageBadge();
-        Ui.message(this, status.equals("Approved")
+        Ui.message(owner(), status.equals("Approved")
                 ? "Approved: " + a.staff + " is off on " + day + ". It now shows on their schedule, and they got a message."
                 : "Declined: " + a.staff + "'s request for " + day + ". They got a message.");
     }
@@ -604,7 +668,7 @@ public class Dashboard extends VBox {
         accountSearch.setOnAction(e -> refreshAccounts());
         accountSearch.textProperty().addListener((o, a, b) -> refreshAccounts());
         Button searchBtn = new Button("Search");
-        searchBtn.getStyleClass().add("record-history");
+        searchBtn.getStyleClass().add("history-search-btn");
         searchBtn.setId("account-search-button");
         searchBtn.setMinWidth(Region.USE_PREF_SIZE);
         searchBtn.setOnAction(e -> refreshAccounts());
@@ -636,6 +700,7 @@ public class Dashboard extends VBox {
 
     private void refreshAccounts() {
         if (main.getRole() != Role.ADMIN) return;
+        main.refreshIfBuilt("Accounts");   // the Accounts page shows the same data
         accountList.getChildren().clear();
         String q = accountSearch.getText() == null ? "" : accountSearch.getText().trim().toLowerCase();
         // Staff logins: built-in demo ones (unless removed) and the ones the admin added
@@ -851,7 +916,7 @@ public class Dashboard extends VBox {
             showInfo(name, "Customer account.", lines, null);
             return;
         }
-        Ui.message(this, "No info found for " + name + ".");
+        Ui.message(owner(), "No info found for " + name + ".");
     }
 
     /** The newest 5 lines of a record, with Search and History buttons. */
@@ -888,7 +953,7 @@ public class Dashboard extends VBox {
     private void showHistory(String title, java.util.List<String> newestFirst, boolean focusSearch) {
         javafx.scene.control.Dialog<javafx.scene.control.ButtonType> dialog = new javafx.scene.control.Dialog<>();
         dialog.setTitle(title);
-        Ui.prepareDialog(dialog, this);
+        Ui.prepareDialog(dialog, owner());
         Label head = new Label(title);
         head.getStyleClass().add("sheet-title");
         Label sub = new Label(newestFirst.size() + " entries, newest first  ·  can't be edited or deleted");
@@ -900,7 +965,7 @@ public class Dashboard extends VBox {
         find.getStyleClass().add("account-search");
         HBox.setHgrow(find, Priority.ALWAYS);
         Button go = new Button("Search");
-        go.getStyleClass().add("pill-primary-small");
+        go.getStyleClass().add("history-search-btn");
         go.setId("history-search-button");
         go.setMinWidth(Region.USE_PREF_SIZE);
         Button clear = new Button("Clear");
@@ -991,7 +1056,7 @@ public class Dashboard extends VBox {
         return date;
     }
 
-    private static String roleName(Role role) {
+    static String roleName(Role role) {
         return switch (role) {
             case ADMIN -> "Administrator";
             case RECEPTIONIST -> "Receptionist";
@@ -1044,15 +1109,15 @@ public class Dashboard extends VBox {
         return false;
     }
 
-    private void deleteForGood(StaffData.Removed r) {
-        if (!Ui.confirm(this, "Delete " + r.name, "Delete " + r.name + " for good? They can't be restored. "
+    void deleteForGood(StaffData.Removed r) {
+        if (!Ui.confirm(owner(), "Delete " + r.name, "Delete " + r.name + " for good? They can't be restored. "
                 + "Their time off and chats are deleted. A short info sheet stays in the Activity record.")) return;
         StaffData.deleteForGood(r, keptLines(r), adminName());
         StaffData.logActivity(adminName(), "Deleted " + r.name + " for good"
                 + (r.usernames().isEmpty() ? "" : " (@" + String.join(", @", r.usernames()) + ")"));
         DataStore.save();
         refreshAccounts();
-        Ui.message(this, "Deleted " + r.name + " for good.");
+        Ui.message(owner(), "Deleted " + r.name + " for good.");
     }
 
     private Node removedRow(StaffData.Removed r) {
@@ -1129,7 +1194,7 @@ public class Dashboard extends VBox {
     }
 
     /** Everything kept about a removed person (read-only), with Restore. */
-    private void showRemovedData(StaffData.Removed r) {
+    void showRemovedData(StaffData.Removed r) {
         showInfo(r.name, "Removed from the system. This data is kept so you can check it or restore the account.",
                 keptLines(r), () -> restoreRemoved(r));
     }
@@ -1138,7 +1203,7 @@ public class Dashboard extends VBox {
     private void showInfo(String name, String subtitle, java.util.List<String> lines, Runnable onRestore) {
         javafx.scene.control.Dialog<javafx.scene.control.ButtonType> dialog = new javafx.scene.control.Dialog<>();
         dialog.setTitle("Info");
-        Ui.prepareDialog(dialog, this);
+        Ui.prepareDialog(dialog, owner());
         Label head = new Label(name);
         head.getStyleClass().add("sheet-title");
         Label sub = new Label(subtitle);
@@ -1167,7 +1232,7 @@ public class Dashboard extends VBox {
             }
         };
         Button go = new Button("Search");
-        go.getStyleClass().add("record-history");
+        go.getStyleClass().add("history-search-btn");
         go.setMinWidth(Region.USE_PREF_SIZE);
         go.setOnAction(e -> fill.run());
         find.setOnAction(e -> fill.run());
@@ -1194,15 +1259,15 @@ public class Dashboard extends VBox {
         return text.length() > 40 ? text.substring(0, 40) + "\u2026" : text;
     }
 
-    private void restoreRemoved(StaffData.Removed r) {
+    void restoreRemoved(StaffData.Removed r) {
         for (String u : r.usernames()) {
             if (!StaffData.ACCOUNTS.containsKey(u) && LoginPanel.usernameTaken(u)) {
-                Ui.message(this, "Can't restore: the username @" + u + " is now used by another account.");
+                Ui.message(owner(), "Can't restore: the username @" + u + " is now used by another account.");
                 return;
             }
         }
         if (r.staff != null && StaffData.find(r.staff.name()) != null) {
-            Ui.message(this, "Can't restore: someone named " + r.name + " is already on the team.");
+            Ui.message(owner(), "Can't restore: someone named " + r.name + " is already on the team.");
             return;
         }
         StaffData.restore(r);
@@ -1212,12 +1277,12 @@ public class Dashboard extends VBox {
         refreshTimeOff();
         refreshAccounts();
         main.refreshMessageBadge();
-        Ui.message(this, r.name + " is back, with all their kept data.");
+        Ui.message(owner(), r.name + " is back, with all their kept data.");
     }
 
     /** Remove a team member from the team list (and the whole system). Their data is kept. */
     private void removePerson(String name) {
-        if (!Ui.confirm(this, "Remove " + name, "Remove " + name + " from the system? They disappear from the team list, "
+        if (!Ui.confirm(owner(), "Remove " + name, "Remove " + name + " from the system? They disappear from the team list, "
                 + "time off and chats, and any login they have stops working. Their data is kept under Accounts \u203a Removed, "
                 + "where you can restore them.")) return;
         StaffData.Removed r = StaffData.removePerson(name, adminName());
@@ -1232,11 +1297,11 @@ public class Dashboard extends VBox {
         refreshTimeOff();
         refreshAccounts();
         main.refreshMessageBadge();
-        Ui.message(this, "Removed " + name + ". Their data is kept under Accounts \u203a Removed.");
+        Ui.message(owner(), "Removed " + name + ". Their data is kept under Accounts \u203a Removed.");
     }
 
-    private void removeAccount(String username, String name, String role, boolean demo) {
-        if (!Ui.confirm(this, "Remove account", "Remove " + name + "'s account (@" + username + ")? "
+    void removeAccount(String username, String name, String role, boolean demo) {
+        if (!Ui.confirm(owner(), "Remove account", "Remove " + name + "'s account (@" + username + ")? "
                 + (role.equals("Customer") ? "They won't be able to sign in. Their bookings stay in the records."
                         : "They disappear from the team list, time off and chats, and can't sign in.")
                 + " Their data is kept under Removed, where you can restore it.")) return;
@@ -1250,7 +1315,7 @@ public class Dashboard extends VBox {
         afterRemove(name);
     }
 
-    private void createAccount() {
+    void createAccount() {
         javafx.scene.control.TextField name = new javafx.scene.control.TextField();
         name.setId("account-name");
         name.setPromptText("e.g. Maria Santos");
@@ -1290,7 +1355,7 @@ public class Dashboard extends VBox {
 
         javafx.scene.control.Dialog<javafx.scene.control.ButtonType> dialog = new javafx.scene.control.Dialog<>();
         dialog.setTitle("New account");
-        Ui.prepareDialog(dialog, this);
+        Ui.prepareDialog(dialog, owner());
         Label title = new Label("New account");
         title.getStyleClass().add("sheet-title");
         Label hint = new Label("Staff, receptionists and administrators also join the team list. Use the username and password to sign in.");
@@ -1310,7 +1375,7 @@ public class Dashboard extends VBox {
             String problem = accountProblem(name.getText(), user.getText(), pass.getText(), type.getValue(), job.getText());
             if (problem != null) {
                 ev.consume();
-                Ui.message(this, problem);
+                Ui.message(owner(), problem);
             }
         });
         if (dialog.showAndWait().filter(b -> b == save).isEmpty()) return;
@@ -1318,6 +1383,7 @@ public class Dashboard extends VBox {
         String u = user.getText().trim().toLowerCase();
         String full = name.getText().trim().replaceAll("\\s+", " ");
         String kind = type.getValue();
+        LoginPanel.passwordResets().remove(u);   // a new account never takes an old reset password
         if (kind.equals("Customer")) {
             LoginPanel.customerAccounts().put(u, pass.getText());
         } else {
@@ -1329,7 +1395,7 @@ public class Dashboard extends VBox {
         DataStore.save();
         refreshTeam();
         refreshAccounts();
-        Ui.message(this, "Account created. " + (kind.equals("Customer") ? u : full) + " can sign in as \"" + u + "\".");
+        Ui.message(owner(), "Account created. " + (kind.equals("Customer") ? u : full) + " can sign in as \"" + u + "\".");
     }
 
     private static String accountProblem(String name, String user, String pass, String type, String job) {
@@ -1369,7 +1435,7 @@ public class Dashboard extends VBox {
 
         javafx.scene.control.Dialog<javafx.scene.control.ButtonType> dialog = new javafx.scene.control.Dialog<>();
         dialog.setTitle("Set day off");
-        Ui.prepareDialog(dialog, this);
+        Ui.prepareDialog(dialog, owner());
         Label title = new Label("Set a day off for " + s.name());
         title.getStyleClass().add("sheet-title");
         Label sub1 = new Label(s.job() + "  \u00b7  " + s.shift().label + " shift");
@@ -1390,7 +1456,7 @@ public class Dashboard extends VBox {
         String day = date.getValue().format(DateTimeFormatter.ofPattern("EEE, d MMM", Locale.ENGLISH));
         for (StaffData.Absence a : StaffData.ABSENCES) {
             if (a.staff.equals(s.name()) && a.date.equals(date.getValue().toString()) && a.status.equals("Approved")) {
-                Ui.message(this, s.name() + " is already off on " + day + ".");
+                Ui.message(owner(), s.name() + " is already off on " + day + ".");
                 return;
             }
         }
@@ -1413,7 +1479,7 @@ public class Dashboard extends VBox {
         refreshTeam();
         refreshAccounts();
         main.refreshMessageBadge();
-        Ui.message(this, s.name() + " is off on " + day + ". It's on their schedule and they got a message.");
+        Ui.message(owner(), s.name() + " is off on " + day + ". It's on their schedule and they got a message.");
     }
 
     private static VBox field(String caption, Node control) {
@@ -1488,10 +1554,26 @@ public class Dashboard extends VBox {
         return b;
     }
 
+    /** The Activity record (newest 5, with Search and History) drawn into another page's box. */
+    void fillActivity(VBox box) {
+        java.util.List<String> lines = new java.util.ArrayList<>(StaffData.activity());
+        java.util.Collections.reverse(lines);
+        showLatest(box, lines, "Activity record", "accounts-activity-history");
+        if (lines.isEmpty()) {
+            box.getChildren().clear();
+            Label none = new Label("Nothing recorded yet.");
+            none.getStyleClass().add("summary-muted");
+            box.getChildren().add(none);
+        }
+    }
+
     public void refreshData() {
+        monthSummary.refresh();
         int hour = LocalTime.now().getHour();
         String part = hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
-        greeting.setText(part + ", " + (main.getRole() == Role.ADMIN ? "Administrator" : "Front desk"));
+        StaffData.Staff me = StaffData.forAccount(main.getSignedInUser());
+        String who = me != null ? me.name().split(" ")[0] : main.getRole() == Role.ADMIN ? "Administrator" : "Front desk";
+        greeting.setText(part + ", " + who + ".");
 
         LocalDate today = LocalDate.now();
         int waiting = 0, in = 0, out = 0;

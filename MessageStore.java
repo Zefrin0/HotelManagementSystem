@@ -35,13 +35,218 @@ public final class MessageStore {
         return "gc:office";   // manager, accountant, others
     }
 
+    // ---------- Customer chats with the front desk ("guest:<username>") ----------
+
+    public static boolean isGuest(String id) {
+        return id != null && id.startsWith("guest:");
+    }
+
+    public static String guestChat(String username) {
+        return "guest:" + username;
+    }
+
+    public static String guestUser(String id) {
+        return id.substring("guest:".length());
+    }
+
+    // ---------- Ended customer chats: kept as history for the admin ("gh:<n>") ----------
+
+    public static final class GuestArchive implements Serializable {
+        private static final long serialVersionUID = 1L;
+        public final String user, endedBy, endedAt;
+
+        GuestArchive(String user, String by) {
+            this.user = user;
+            this.endedBy = by;
+            this.endedAt = LocalDateTime.now().format(DateTimeFormatter.ofPattern("d MMM yyyy, h:mm a", Locale.ENGLISH));
+        }
+    }
+
+    public static final Map<String, GuestArchive> GUEST_HISTORY = new LinkedHashMap<>();
+
+    public static boolean isGuestHistory(String id) {
+        return id != null && id.startsWith("gh:");
+    }
+
+    /**
+     * Reset a customer chat (receptionist or admin): the customer starts fresh with the helper,
+     * and the old conversation is kept as history that only the admin can open.
+     */
+    public static String resetGuestChat(String id, String by) {
+        if (!isGuest(id)) return null;
+        List<Message> old = CONVERSATIONS.remove(id);
+        String user = guestUser(id);
+        int n = 1;
+        while (GUEST_HISTORY.containsKey("gh:" + n)) n++;
+        String history = "gh:" + n;
+        List<Message> kept = new ArrayList<>(old == null ? List.of() : old);
+        kept.add(new Message(by, by.split(" ")[0] + " ended the chat.", LocalDateTime.now()));
+        CONVERSATIONS.put(history, kept);
+        GUEST_HISTORY.put(history, new GuestArchive(user, by));
+        for (Map<String, Integer> marks : READ.values()) marks.remove(id);
+        READ.remove(guestSender(user));
+        return history;
+    }
+
+    /** Customers' messages are stored as from "@username". */
+    public static String guestSender(String username) {
+        return "@" + username;
+    }
+
+    /** Receptionists (front desk) and the administrator answer customer chats. */
+    public static boolean answersGuests(String person) {
+        return "gc:frontdesk".equals(groupOf(StaffData.find(person))) || isAdmin(person);
+    }
+
+    /** The receptionist looking after a customer chat: the latest team member who replied, or null. */
+    public static String agentOf(String id) {
+        List<Message> list = messages(id);
+        for (int i = list.size() - 1; i >= 0; i--) {
+            String from = list.get(i).from;
+            if (!from.startsWith("@")) return from;
+        }
+        return null;
+    }
+
+    /** Customer chats, newest first (only ones with messages). */
+    public static List<String> guestChats() {
+        List<String> ids = new ArrayList<>();
+        for (String id : CONVERSATIONS.keySet()) if (isGuest(id) && !messages(id).isEmpty()) ids.add(id);
+        ids.sort((x, y) -> last(y).compareTo(last(x)));
+        return ids;
+    }
+
     public static boolean isGroup(String id) {
-        return id != null && id.startsWith("gc:");
+        return id != null && (id.startsWith("gc:") || id.startsWith("cg:") || id.startsWith("dg:"));
+    }
+
+    // ---------- Deleted groups: gone for members, kept as history for the admin ("dg:<n>") ----------
+
+    public static final class DeletedGroup implements Serializable {
+        private static final long serialVersionUID = 1L;
+        public final CustomGroup group;
+        public final String deletedBy, deletedAt;
+
+        DeletedGroup(CustomGroup group, String by) {
+            this.group = group;
+            this.deletedBy = by;
+            this.deletedAt = LocalDateTime.now().format(DateTimeFormatter.ofPattern("d MMM yyyy, h:mm a", Locale.ENGLISH));
+        }
+    }
+
+    public static final Map<String, DeletedGroup> DELETED_GROUPS = new LinkedHashMap<>();
+
+    public static boolean isDeletedGroup(String id) {
+        return id != null && id.startsWith("dg:");
+    }
+
+    /** The admin can delete any group; others only groups they made. */
+    public static boolean canDelete(String person, String id) {
+        CustomGroup g = CUSTOM_GROUPS.get(id);
+        return g != null && (isAdmin(person) || g.createdBy.equalsIgnoreCase(person));
+    }
+
+    /** Rename a group (the change shows in the chat). */
+    public static void renameGroup(String id, String newName, String by) {
+        CustomGroup g = CUSTOM_GROUPS.get(id);
+        if (g == null || newName == null || newName.isBlank()) return;
+        String old = g.name;
+        g.name = newName.trim();
+        add(id, by, by.split(" ")[0] + " renamed the group from \u201c" + old + "\u201d to \u201c" + g.name + "\u201d.", LocalDateTime.now());
+    }
+
+    /** Add people to a group (the change shows in the chat). */
+    public static void addMembers(String id, List<String> people, String by) {
+        CustomGroup g = CUSTOM_GROUPS.get(id);
+        if (g == null) return;
+        List<String> added = new ArrayList<>();
+        for (String p : people) if (!g.members.contains(p)) { g.members.add(p); added.add(p); }
+        if (!added.isEmpty()) add(id, by, by.split(" ")[0] + " added " + names(added) + ".", LocalDateTime.now());
+    }
+
+    /** Remove people from a group (the person who made it always stays). */
+    public static void removeMembers(String id, List<String> people, String by) {
+        CustomGroup g = CUSTOM_GROUPS.get(id);
+        if (g == null) return;
+        List<String> removed = new ArrayList<>();
+        for (String p : people) if (!p.equalsIgnoreCase(g.createdBy) && g.members.remove(p)) removed.add(p);
+        if (!removed.isEmpty()) {
+            add(id, by, by.split(" ")[0] + " removed " + names(removed) + ".", LocalDateTime.now());
+            for (String p : removed) {
+                Map<String, Integer> marks = READ.get(p);
+                if (marks != null) marks.remove(id);
+            }
+        }
+    }
+
+    private static String names(List<String> people) {
+        List<String> first = new ArrayList<>();
+        for (String p : people) first.add(p.split(" ")[0]);
+        if (first.size() == 1) return first.get(0);
+        return String.join(", ", first.subList(0, first.size() - 1)) + " and " + first.get(first.size() - 1);
+    }
+
+    /** Delete a group: members lose it, its messages move to the admin's history. Returns the history id. */
+    public static String deleteGroup(String id, String by) {
+        CustomGroup g = CUSTOM_GROUPS.remove(id);
+        if (g == null) return null;
+        int n = 1;
+        while (DELETED_GROUPS.containsKey("dg:" + n)) n++;
+        String history = "dg:" + n;
+        DELETED_GROUPS.put(history, new DeletedGroup(g, by));
+        List<Message> old = CONVERSATIONS.remove(id);
+        List<Message> kept = new ArrayList<>(old == null ? List.of() : old);
+        kept.add(new Message(by, by.split(" ")[0] + " deleted the group.", LocalDateTime.now()));
+        CONVERSATIONS.put(history, kept);
+        for (Map<String, Integer> marks : READ.values()) marks.remove(id);
+        return history;
+    }
+
+    // ---------- Group chats people make themselves ("cg:<n>") ----------
+
+    public static final class CustomGroup implements Serializable {
+        private static final long serialVersionUID = 1L;
+        public String name;
+        public final ArrayList<String> members = new ArrayList<>();
+        public final String createdBy;
+        public final String createdAt;
+
+        public CustomGroup(String name, List<String> members, String createdBy) {
+            this.name = name;
+            this.members.addAll(members);
+            this.createdBy = createdBy;
+            this.createdAt = LocalDateTime.now().format(DateTimeFormatter.ofPattern("d MMM yyyy", Locale.ENGLISH));
+        }
+    }
+
+    /** Group chats made by staff, receptionists or the admin: id -> group. Saved by DataStore. */
+    public static final Map<String, CustomGroup> CUSTOM_GROUPS = new LinkedHashMap<>();
+
+    public static boolean isCustom(String id) {
+        return id != null && id.startsWith("cg:");
+    }
+
+    /** Make a new group chat with these members (the creator is always in it). */
+    public static String createGroup(String name, List<String> members, String creator) {
+        int n = 1;
+        while (CUSTOM_GROUPS.containsKey("cg:" + n)) n++;
+        String id = "cg:" + n;
+        List<String> all = new ArrayList<>();
+        all.add(creator);
+        for (String m : members) if (!all.contains(m)) all.add(m);
+        CUSTOM_GROUPS.put(id, new CustomGroup(name, all, creator));
+        add(id, creator, creator.split(" ")[0] + " created the group \u201c" + name + "\u201d.", LocalDateTime.now());
+        return id;
     }
 
     /** The administrator (General Manager) can open every group chat to check on it. */
     public static boolean isAdmin(String person) {
-        return person != null && person.equalsIgnoreCase(StaffData.ACCOUNTS.get("admin"));
+        if (person == null) return false;
+        if (person.equalsIgnoreCase(StaffData.ACCOUNTS.get("admin")) && !StaffData.loginRemoved("admin")) return true;
+        for (StaffData.Account a : StaffData.CREATED.values()) {   // administrators the admin added
+            if (a.role == Role.ADMIN && a.name.equalsIgnoreCase(person)) return true;
+        }
+        return false;
     }
 
     public static final class Message implements Serializable {
@@ -125,11 +330,32 @@ public final class MessageStore {
         }
         dms.sort((x, y) -> last(y).compareTo(last(x)));   // newest first
         ids.addAll(dms);
+        List<String> custom = new ArrayList<>();
+        for (Map.Entry<String, CustomGroup> e : CUSTOM_GROUPS.entrySet()) {
+            if (e.getValue().members.contains(person) || isAdmin(person)) custom.add(e.getKey());
+        }
+        custom.sort((x, y) -> last(y).compareTo(last(x)));
+        ids.addAll(custom);
+        if (isAdmin(person)) {
+            List<String> gone = new ArrayList<>(DELETED_GROUPS.keySet());
+            java.util.Collections.reverse(gone);   // newest deletion first
+            ids.addAll(gone);
+        }
+        if (answersGuests(person)) ids.addAll(guestChats());   // customers asking for a receptionist
+        if (isAdmin(person)) {
+            List<String> ended = new ArrayList<>(GUEST_HISTORY.keySet());
+            java.util.Collections.reverse(ended);   // newest first
+            ids.addAll(ended);
+        }
         return ids;
     }
 
     /** Can this person see this chat? */
     public static boolean canSee(String person, String id) {
+        if (isGuest(id)) return answersGuests(person);
+        if (isGuestHistory(id)) return isAdmin(person);
+        if (isCustom(id)) return participants(id).contains(person) || isAdmin(person);   // admin can look in
+        if (isDeletedGroup(id)) return isAdmin(person);   // history: admin only
         if (!isGroup(id)) return participants(id).contains(person);
         return id.equals(groupOf(StaffData.find(person))) || isAdmin(person);
     }
@@ -154,6 +380,19 @@ public final class MessageStore {
     }
 
     public static List<String> participants(String id) {
+        if (isGuest(id)) return List.of(guestSender(guestUser(id)));
+        if (isGuestHistory(id)) {
+            GuestArchive a = GUEST_HISTORY.get(id);
+            return a == null ? new ArrayList<>() : List.of(guestSender(a.user));
+        }
+        if (isCustom(id)) {
+            CustomGroup g = CUSTOM_GROUPS.get(id);
+            return g == null ? new ArrayList<>() : new ArrayList<>(g.members);
+        }
+        if (isDeletedGroup(id)) {
+            DeletedGroup d = DELETED_GROUPS.get(id);
+            return d == null ? new ArrayList<>() : new ArrayList<>(d.group.members);
+        }
         if (isGroup(id)) {
             List<String> names = new ArrayList<>();
             for (StaffData.Staff s : StaffData.TEAM) if (id.equals(groupOf(s))) names.add(s.name());
@@ -164,6 +403,19 @@ public final class MessageStore {
 
     /** The other person in a one-to-one chat, or the group name. */
     public static String title(String id, String me) {
+        if (isGuest(id)) return guestSender(guestUser(id));
+        if (isGuestHistory(id)) {
+            GuestArchive a = GUEST_HISTORY.get(id);
+            return a == null ? "Ended chat" : guestSender(a.user);
+        }
+        if (isCustom(id)) {
+            CustomGroup g = CUSTOM_GROUPS.get(id);
+            return g == null ? "Group" : g.name;
+        }
+        if (isDeletedGroup(id)) {
+            DeletedGroup d = DELETED_GROUPS.get(id);
+            return d == null ? "Deleted group" : d.group.name;
+        }
         if (isGroup(id)) return GROUPS.getOrDefault(id, "Group");
         for (String p : participants(id)) if (!p.equalsIgnoreCase(me)) return p;
         return me;
@@ -179,7 +431,11 @@ public final class MessageStore {
 
     public static int unreadTotal(String person) {
         int total = 0;
-        for (String id : conversationsFor(person)) total += unread(person, id);
+        for (String id : conversationsFor(person)) {
+            if (isCustom(id) && !participants(id).contains(person)) continue;   // admin view isn't "unread"
+            if (isDeletedGroup(id) || isGuestHistory(id)) continue;
+            total += unread(person, id);
+        }
         return total;
     }
 

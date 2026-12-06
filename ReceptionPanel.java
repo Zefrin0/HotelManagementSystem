@@ -63,6 +63,10 @@ public class ReceptionPanel extends VBox {
             Ui.message(this, "Cannot record payment for a cancelled reservation.");
             return;
         }
+        if (r.status.equals("Checked Out")) {
+            Ui.message(this, "Reservation #" + r.id + " is checked out, so it can't be changed anymore.");
+            return;
+        }
         TextInputDialog dialog = new TextInputDialog();
         dialog.setTitle("Record Payment");
         dialog.setHeaderText("Reservation #" + r.id + " · " + r.guest);
@@ -84,6 +88,10 @@ public class ReceptionPanel extends VBox {
     private void recordFine() {
         HotelData.Reservation r = selected();
         if (r == null) return;
+        if (r.status.equals("Checked Out") || r.status.equals("Cancelled")) {
+            Ui.message(this, "Reservation #" + r.id + " is " + r.status.toLowerCase() + ", so it can't be changed anymore.");
+            return;
+        }
         TextInputDialog dialog = new TextInputDialog();
         dialog.setTitle("Damage Fine");
         dialog.setHeaderText("Reservation #" + r.id + " · " + r.guest);

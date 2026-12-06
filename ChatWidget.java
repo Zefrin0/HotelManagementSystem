@@ -39,6 +39,18 @@ public class ChatWidget extends StackPane {
     private boolean open;
     private Node typing;
 
+    // Talking to a real receptionist (customers): the chat is kept in MessageStore as "guest:<username>".
+    private static final String ASK_RECEPTIONIST = "Talk to a receptionist";
+    private String guestUser;          // signed-in customer, or null
+    private boolean live;              // true once the customer asked for a receptionist
+    private int liveShown;             // how many stored messages are already on screen
+    private Label nameLabel;
+    private Label statusLabel;
+    private Label avatarLabel;
+    private FlowPane quickRow;
+    private String defaultTitle, defaultStatus, defaultInitials;
+    private Timeline poll;
+
     /** What answers the messages (customers: {@link #answer}; staff: StaffAssistant). */
     private final java.util.function.Function<String, String> brain;
 
@@ -57,10 +69,14 @@ public class ChatWidget extends StackPane {
         getStyleClass().add("chat-widget");
         setPickOnBounds(false);              // clicks outside the chat pass through to the page
         setAlignment(Pos.BOTTOM_RIGHT);
-        setPadding(new Insets(0, 24, 24, 0));
+        setPadding(new Insets(0, 16, 16, 0));   // far right, next to the window's edge
 
         // ---------- Header ----------
+        defaultTitle = title;
+        defaultStatus = statusText;
+        defaultInitials = initials;
         Label avatarText = new Label(initials);
+        avatarLabel = avatarText;
         avatarText.getStyleClass().add("chat-avatar-text");
         StackPane avatar = new StackPane(avatarText);
         avatar.getStyleClass().add("chat-avatar");
@@ -75,6 +91,8 @@ public class ChatWidget extends StackPane {
         name.getStyleClass().add("chat-name");
         Label status = new Label(statusText);
         status.getStyleClass().add("chat-status");
+        nameLabel = name;
+        statusLabel = status;
         VBox who = new VBox(1, name, status);
         Region space = new Region();
         HBox.setHgrow(space, Priority.ALWAYS);
@@ -98,6 +116,7 @@ public class ChatWidget extends StackPane {
         // ---------- Quick replies ----------
         FlowPane quick = new FlowPane(6, 6);
         quick.getStyleClass().add("chat-quick");
+        quickRow = quick;
         for (String q : quickReplies) {
             Button chip = new Button(q);
             chip.getStyleClass().add("chat-chip");
@@ -164,6 +183,13 @@ public class ChatWidget extends StackPane {
     // Open / close
     // =================================================================
 
+    /** Show or hide the round button in the corner (the Messages page has its own button instead). */
+    public void setLauncherShown(boolean shown) {
+        launcherBox.setVisible(shown);
+        launcherBox.setManaged(shown);
+        StackPane.setMargin(panel, new Insets(0, 0, shown ? 76 : 8, 0));
+    }
+
     public void toggle() {
         if (open) close(); else open();
     }
@@ -187,11 +213,16 @@ public class ChatWidget extends StackPane {
         show.play();
         swapLauncherIcon(CLOSE_ICON, 0.85);
         Platform.runLater(input::requestFocus);
+        if (live) {
+            refreshLive();
+            if (poll != null) poll.play();
+        }
     }
 
     public void close() {
         if (!open) return;
         open = false;
+        if (poll != null) poll.stop();
         Interpolator ease = Interpolator.EASE_IN;
         Timeline hide = new Timeline(new KeyFrame(Duration.millis(200),
                 new KeyValue(panel.opacityProperty(), 0, ease),
@@ -228,6 +259,10 @@ public class ChatWidget extends StackPane {
         String text = raw == null ? "" : raw.trim();
         if (text.isEmpty()) return;
         input.clear();
+        if (guestUser != null && (live || text.equals(ASK_RECEPTIONIST))) {
+            sendToFrontDesk(text);
+            return;
+        }
         addBubble(text, true, true);
         showTyping();
         PauseTransition think = new PauseTransition(Duration.millis(700 + Math.min(900, text.length() * 15)));
@@ -239,14 +274,23 @@ public class ChatWidget extends StackPane {
     }
 
     private void addBubble(String text, boolean mine, boolean animate) {
+        addBubble(text, mine, animate, null, null);
+    }
+
+    private void addBubble(String text, boolean mine, boolean animate, String sender, String clock) {
         Label bubble = new Label(text);
         bubble.setWrapText(true);
         bubble.setMaxWidth(250);
         bubble.setMinHeight(Region.USE_PREF_SIZE);
         bubble.getStyleClass().addAll("chat-bubble", mine ? "mine" : "theirs");
-        Label time = new Label(LocalTime.now().format(DateTimeFormatter.ofPattern("h:mm a", Locale.ENGLISH)));
+        Label time = new Label(clock != null ? clock : LocalTime.now().format(DateTimeFormatter.ofPattern("h:mm a", Locale.ENGLISH)));
         time.getStyleClass().add("chat-time");
         VBox col = new VBox(3, bubble, time);
+        if (sender != null) {
+            Label from = new Label(sender);
+            from.getStyleClass().add("chat-from");
+            col.getChildren().add(0, from);
+        }
         col.setAlignment(mine ? Pos.CENTER_RIGHT : Pos.CENTER_LEFT);
         HBox row = new HBox(col);
         row.setAlignment(mine ? Pos.CENTER_RIGHT : Pos.CENTER_LEFT);
@@ -267,6 +311,110 @@ public class ChatWidget extends StackPane {
             badge.setVisible(true);
             bounce(launcherBox);
         }
+    }
+
+    // =================================================================
+    // Talking to a receptionist (customers)
+    // =================================================================
+
+    /** Turn on "Talk to a receptionist" for this customer, and bring back an earlier chat with the front desk. */
+    public void enableFrontDesk(String username) {
+        if (username == null || username.isBlank()) return;
+        guestUser = username;
+        Button ask = new Button(ASK_RECEPTIONIST);
+        ask.getStyleClass().addAll("chat-chip", "chat-chip-human");
+        ask.setId("chat-ask-receptionist");
+        ask.setOnAction(e -> send(ASK_RECEPTIONIST));
+        quickRow.getChildren().add(0, ask);
+        poll = new Timeline(new KeyFrame(Duration.seconds(3), e -> refreshLive()));
+        poll.setCycleCount(Animation.INDEFINITE);
+        String id = MessageStore.guestChat(username);
+        if (!MessageStore.messages(id).isEmpty()) {
+            goLive();
+            refreshLive();
+            int unread = MessageStore.unread(MessageStore.guestSender(username), id);
+            if (unread > 0) {
+                badge.setText(String.valueOf(unread));
+                badge.setVisible(true);
+            }
+        }
+    }
+
+    private void goLive() {
+        live = true;
+        quickRow.setVisible(false);
+        quickRow.setManaged(false);
+        input.setPromptText("Message the front desk");
+        updateHeader();
+    }
+
+    private void sendToFrontDesk(String text) {
+        String id = MessageStore.guestChat(guestUser);
+        boolean first = !live;
+        if (first) {
+            goLive();
+            systemNote("You asked for a receptionist. A front desk team member will reply here \u2014 "
+                    + "you can close this chat and come back later.");
+            if (text.equals(ASK_RECEPTIONIST)) text = "Hi, I'd like to talk to a receptionist, please.";
+        }
+        MessageStore.add(id, MessageStore.guestSender(guestUser), text, java.time.LocalDateTime.now());
+        MessageStore.markRead(MessageStore.guestSender(guestUser), id);
+        DataStore.save();
+        refreshLive();
+    }
+
+    /** Show stored messages that aren't on screen yet, and update the header. */
+    private void refreshLive() {
+        if (!live || guestUser == null) return;
+        String id = MessageStore.guestChat(guestUser);
+        String me = MessageStore.guestSender(guestUser);
+        java.util.List<MessageStore.Message> list = MessageStore.messages(id);
+        if (list.size() < liveShown) {   // the front desk ended and reset the chat
+            live = false;
+            liveShown = 0;
+            quickRow.setVisible(true);
+            quickRow.setManaged(true);
+            input.setPromptText("Aa");
+            systemNote("The front desk ended this chat. Ask anything, or tap \u201cTalk to a receptionist\u201d to start a new one.");
+            updateHeader();
+            return;
+        }
+        for (int i = liveShown; i < list.size(); i++) {
+            MessageStore.Message m = list.get(i);
+            boolean mine = m.from.equals(me);
+            addBubble(m.text, mine, i >= liveShown && liveShown > 0, mine ? null : m.from, m.clock());
+        }
+        liveShown = list.size();
+        if (open) MessageStore.markRead(me, id);
+        updateHeader();
+    }
+
+    /** Header: "Front Desk" while waiting; the receptionist's name once one replies. */
+    private void updateHeader() {
+        if (guestUser == null) return;
+        String agent = MessageStore.agentOf(MessageStore.guestChat(guestUser));
+        if (agent == null) {
+            nameLabel.setText(defaultTitle);
+            statusLabel.setText(live ? "Waiting for a receptionist\u2026" : defaultStatus);
+            avatarLabel.setText(defaultInitials);
+        } else {
+            nameLabel.setText(agent);
+            StaffData.Staff s = StaffData.find(agent);
+            statusLabel.setText((s != null ? s.job() : "Receptionist") + "  \u00b7  Front desk");
+            String[] parts = agent.split(" ");
+            avatarLabel.setText((parts[0].substring(0, 1) + (parts.length > 1 ? parts[parts.length - 1].substring(0, 1) : "")).toUpperCase());
+        }
+    }
+
+    private void systemNote(String text) {
+        Label note = new Label(text);
+        note.setWrapText(true);
+        note.setMaxWidth(290);
+        note.setMinHeight(Region.USE_PREF_SIZE);
+        note.getStyleClass().add("chat-system-note");
+        HBox row = new HBox(note);
+        row.setAlignment(Pos.CENTER);
+        messages.getChildren().add(row);
     }
 
     /** Three dots that bounce while the "front desk" is typing. */

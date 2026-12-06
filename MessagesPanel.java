@@ -28,10 +28,17 @@ public class MessagesPanel extends VBox {
     private final ScrollPane messageScroll = new ScrollPane(messages);
     private final Label chatTitle = new Label();
     private final Label chatSub = new Label();
+    private final Button resetChat = new Button("End & reset chat");
+    private final MenuButton deleteGroup = new MenuButton("\u22EE");   // three dots (up and down): group settings
     private final StackPane chatAvatar = new StackPane();
     private final TextField input = new TextField();
     private final TextField search = new TextField();
     private String open;
+    /** "Team" (staff and management chats) or "Customers" (guests asking for a receptionist). */
+    private String tab = "Team";
+    /** Admin: the Groups tab shows deleted groups (history) instead of the live ones. */
+    private boolean showHistory;
+    private final java.util.Map<String, ToggleButton> tabButtons = new java.util.LinkedHashMap<>();
 
     private static final String SEND = "M2,21 L23,12 2,3 2,10 17,12 2,14 Z";
     private static final String GROUP = "M9,11 a3.5,3.5 0 1,0 -0.01,0 Z M16,11 a3,3 0 1,0 -0.01,0 Z M2,20 c0,-3.5 3.2,-5.5 7,-5.5 s7,2 7,5.5 Z "
@@ -64,7 +71,30 @@ public class MessagesPanel extends VBox {
         listScroll.setHbarPolicy(ScrollPane.ScrollBarPolicy.NEVER);
         listScroll.getStyleClass().add("chat-scroll");
         VBox.setVgrow(listScroll, Priority.ALWAYS);
-        VBox left = new VBox(12, top, search, listScroll);
+        HBox tabs = new HBox(6);
+        ToggleGroup tabGroup = new ToggleGroup();
+        for (String t : new String[]{"Team", "Groups", "Customers"}) {
+            ToggleButton b = new ToggleButton(t);
+            b.getStyleClass().add("filter-chip");
+            b.setToggleGroup(tabGroup);
+            b.setId("messages-tab-" + t.toLowerCase());
+            b.setMinWidth(Region.USE_PREF_SIZE);
+            b.setSelected(t.equals(tab));
+            b.setOnAction(e -> {
+                if (!b.isSelected()) b.setSelected(true);
+                tab = t;
+                open = null;
+                showHistory = false;
+                refreshData();
+            });
+            tabButtons.put(t, b);
+            tabs.getChildren().add(b);
+        }
+        // Customers tab only for receptionists and the admin.
+        if (!MessageStore.answersGuests(me)) {
+            tabs.getChildren().remove(tabButtons.remove("Customers"));
+        }
+        VBox left = new VBox(12, top, tabs, search, listScroll);
         left.getStyleClass().addAll("apple-card", "chat-list-card");
         left.setPrefWidth(320);
         left.setMinWidth(280);
@@ -76,7 +106,45 @@ public class MessagesPanel extends VBox {
         chatAvatar.setMaxSize(42, 42);
         chatTitle.getStyleClass().add("summary-room");
         chatSub.getStyleClass().add("summary-muted");
-        HBox head = new HBox(12, chatAvatar, new VBox(1, chatTitle, chatSub));
+        // The assistant's chat button sits here, top right of the open chat (not floating over the page).
+        SVGPath bubbleIcon = new SVGPath();
+        bubbleIcon.setContent("M12,3 C6.5,3 2,6.9 2,11.6 c0,2.6 1.4,5 3.6,6.5 L5,22 l4.1,-2.2 c0.9,0.2 1.9,0.4 2.9,0.4 5.5,0 10,-3.9 10,-8.6 S17.5,3 12,3 Z");
+        bubbleIcon.getStyleClass().add("chat-launcher-icon");
+        bubbleIcon.setScaleX(0.8);
+        bubbleIcon.setScaleY(0.8);
+        Button assistant = new Button();
+        assistant.setGraphic(new Group(bubbleIcon));
+        assistant.getStyleClass().addAll("chat-launcher", "chat-head-launcher");
+        assistant.setId("messages-assistant");
+        assistant.setMinSize(44, 44);
+        assistant.setMaxSize(44, 44);
+        assistant.setTooltip(new Tooltip("Ask the hotel assistant"));
+        assistant.setOnAction(e -> main.openChat());
+        Region headGap = new Region();
+        HBox.setHgrow(headGap, Priority.ALWAYS);
+        deleteGroup.getStyleClass().add("group-menu");
+        deleteGroup.setId("group-menu");
+        deleteGroup.setTooltip(new Tooltip("Group settings"));
+        deleteGroup.setMinWidth(Region.USE_PREF_SIZE);
+        MenuItem rename = new MenuItem("Change group name");
+        rename.setId("group-rename");
+        rename.setOnAction(e -> renameOpenGroup());
+        MenuItem addPeople = new MenuItem("Add people");
+        addPeople.setId("group-add");
+        addPeople.setOnAction(e -> addToOpenGroup());
+        MenuItem removePeople = new MenuItem("Remove people");
+        removePeople.setId("group-remove");
+        removePeople.setOnAction(e -> removeFromOpenGroup());
+        MenuItem delete = new MenuItem("Delete group");
+        delete.setId("delete-group");
+        delete.getStyleClass().add("danger-item");
+        delete.setOnAction(e -> deleteOpenGroup());
+        deleteGroup.getItems().addAll(rename, addPeople, removePeople, new SeparatorMenuItem(), delete);
+        resetChat.getStyleClass().add("pill-danger");
+        resetChat.setId("reset-chat");
+        resetChat.setMinWidth(Region.USE_PREF_SIZE);
+        resetChat.setOnAction(e -> resetOpenChat());
+        HBox head = new HBox(12, chatAvatar, new VBox(1, chatTitle, chatSub), headGap, resetChat, deleteGroup, assistant);
         head.setAlignment(Pos.CENTER_LEFT);
         head.getStyleClass().add("chat-head");
 
@@ -127,22 +195,143 @@ public class MessagesPanel extends VBox {
     // =================================================================
 
     public void refreshData() {
-        List<String> ids = MessageStore.conversationsFor(me);
+        List<String> ids = inTab();
         if (open == null || !ids.contains(open)) open = ids.isEmpty() ? null : ids.get(0);
+        updateTabCounts();
         refreshList();
         showChat();
+    }
+
+    /** The chats in the current tab: team chats, or customer chats. */
+    private List<String> inTab() {
+        List<String> ids = new java.util.ArrayList<>();
+        for (String id : MessageStore.conversationsFor(me)) {
+            if (!tabOf(id).equals(tab)) continue;
+            // Deleted groups live behind the admin's small History button, not in the normal list.
+            boolean history = MessageStore.isDeletedGroup(id) || MessageStore.isGuestHistory(id);
+            if (history != showHistory) continue;
+            ids.add(id);
+        }
+        // Sorted into sections (see sectionOf); the list keeps newest-first inside each section.
+        ids.sort(java.util.Comparator.comparingInt(this::sectionRank));
+        return ids;
+    }
+
+    /** Section headings so groups, admin views, direct messages and history aren't mixed. */
+    private String sectionOf(String id) {
+        if (MessageStore.isGuest(id) || MessageStore.isGuestHistory(id)) return null;
+        if (MessageStore.isDeletedGroup(id)) return "Deleted groups  \u00b7  history (read only)";
+        if (MessageStore.isCustom(id)) return member(id) ? "Your groups" : "Other groups  \u00b7  admin view (read only)";
+        if (MessageStore.isGroup(id)) return member(id) ? "Your department" : "Other departments  \u00b7  admin view";
+        return "Direct messages";
+    }
+
+    private int sectionRank(String id) {
+        if (MessageStore.isGuest(id) || MessageStore.isGuestHistory(id)) return 0;
+        if (MessageStore.isDeletedGroup(id)) return 3;
+        if (MessageStore.isCustom(id)) return member(id) ? 0 : 1;
+        if (MessageStore.isGroup(id)) return member(id) ? 0 : 1;
+        return 2;
+    }
+
+    private static String tabOf(String id) {
+        if (MessageStore.isGuest(id) || MessageStore.isGuestHistory(id)) return "Customers";
+        if (MessageStore.isCustom(id) || MessageStore.isDeletedGroup(id)) return "Groups";
+        return "Team";
+    }
+
+    private boolean member(String id) {
+        return MessageStore.participants(id).contains(me);
+    }
+
+    private void updateTabCounts() {
+        java.util.Map<String, Integer> counts = new java.util.HashMap<>();
+        for (String id : MessageStore.conversationsFor(me)) {
+            if (MessageStore.isCustom(id) && !member(id)) continue;   // admin view: not counted as unread
+            counts.merge(tabOf(id), MessageStore.unread(me, id), Integer::sum);
+        }
+        tabButtons.forEach((t, b) -> {
+            int n = counts.getOrDefault(t, 0);
+            b.setText(n > 0 ? t + " (" + n + ")" : t);
+        });
     }
 
     private void refreshList() {
         chatList.getChildren().clear();
         String filter = search.getText() == null ? "" : search.getText().trim().toLowerCase(Locale.ROOT);
-        for (String id : MessageStore.conversationsFor(me)) {
+        if (tab.equals("Customers") && filter.isEmpty() && MessageStore.isAdmin(me)) {
+            HBox bar = new HBox(8);
+            bar.setAlignment(Pos.CENTER_LEFT);
+            if (showHistory) {
+                Button back = new Button("\u2039  Back to customers");
+                back.getStyleClass().add("pill-outline");
+                back.setOnAction(e -> { showHistory = false; open = null; refreshData(); });
+                Label what = new Label("Ended chats \u00b7 read only");
+                what.getStyleClass().add("chat-section-label");
+                bar.getChildren().addAll(back, what);
+            } else {
+                Label what = new Label("Live customer chats");
+                what.getStyleClass().add("chat-section-label");
+                Region push = new Region();
+                HBox.setHgrow(push, Priority.ALWAYS);
+                Button history = new Button("\u21BA " + MessageStore.GUEST_HISTORY.size());
+                history.getStyleClass().add("history-mini");
+                history.setId("customers-history");
+                history.setMinWidth(Region.USE_PREF_SIZE);
+                history.setTooltip(new Tooltip("History: ended customer chats (" + MessageStore.GUEST_HISTORY.size() + ")"));
+                history.setOnAction(e -> { showHistory = true; open = null; refreshData(); });
+                bar.getChildren().addAll(what, push, history);
+            }
+            chatList.getChildren().add(bar);
+        }
+        if (tab.equals("Groups") && filter.isEmpty()) {
+            HBox bar = new HBox(8);
+            bar.setAlignment(Pos.CENTER_LEFT);
+            if (showHistory) {
+                Button back = new Button("\u2039  Back to groups");
+                back.getStyleClass().add("pill-outline");
+                back.setId("groups-back");
+                back.setOnAction(e -> { showHistory = false; open = null; refreshData(); });
+                Label what = new Label("Deleted groups \u00b7 read only");
+                what.getStyleClass().add("chat-section-label");
+                bar.getChildren().addAll(back, what);
+            } else {
+                Button make = new Button("+  New group");
+                make.getStyleClass().add("pill-primary-small");
+                make.setId("new-group");
+                make.setMaxWidth(Double.MAX_VALUE);
+                HBox.setHgrow(make, Priority.ALWAYS);
+                make.setOnAction(e -> newGroup());
+                bar.getChildren().add(make);
+                if (MessageStore.isAdmin(me)) {
+                    // Small history button: deleted groups (with all their messages) are kept here.
+                    Button history = new Button("\u21BA " + MessageStore.DELETED_GROUPS.size());
+                    history.getStyleClass().add("history-mini");
+                    history.setId("groups-history");
+                    history.setMinWidth(Region.USE_PREF_SIZE);
+                    history.setTooltip(new Tooltip("History: deleted groups (" + MessageStore.DELETED_GROUPS.size() + ")"));
+                    history.setOnAction(e -> { showHistory = true; open = null; refreshData(); });
+                    bar.getChildren().add(history);
+                }
+            }
+            chatList.getChildren().add(bar);
+        }
+        String lastSection = "";
+        for (String id : inTab()) {
+            String section = sectionOf(id);
+            if (section != null && !section.equals(lastSection) && filter.isEmpty()) {
+                lastSection = section;
+                Label h = new Label(section);
+                h.getStyleClass().add("chat-section-label");
+                h.setWrapText(true);
+                chatList.getChildren().add(h);
+            }
             String name = MessageStore.title(id, me);
             if (!filter.isEmpty() && !name.toLowerCase(Locale.ROOT).contains(filter)) continue;
             chatList.getChildren().add(chatRow(id, name));
         }
         // Searching for someone you haven't chatted with yet: offer to start a chat.
-        if (!filter.isEmpty()) {
+        if (!filter.isEmpty() && tab.equals("Team")) {
             for (StaffData.Staff s : StaffData.TEAM) {
                 if (s.name().equals(me) || !s.name().toLowerCase(Locale.ROOT).contains(filter)) continue;
                 String id = MessageStore.dm(me, s.name());
@@ -153,8 +342,17 @@ public class MessagesPanel extends VBox {
                 chatList.getChildren().add(start);
             }
         }
+        if (tab.equals("Groups") && inTab().isEmpty() && filter.isEmpty()) {
+            Label none = new Label(showHistory ? "No deleted groups yet."
+                    : "No groups yet. Make one for your team, a shift or a project.");
+            none.getStyleClass().add("summary-muted");
+            none.setWrapText(true);
+            chatList.getChildren().add(none);
+        }
         if (chatList.getChildren().isEmpty()) {
-            Label none = new Label("No chats yet. Tap + to message someone.");
+            Label none = new Label(tab.equals("Customers")
+                    ? "No customer chats yet. When a guest asks for a receptionist, it shows up here."
+                    : "No chats yet. Tap + to message someone.");
             none.getStyleClass().add("summary-muted");
             none.setWrapText(true);
             chatList.getChildren().add(none);
@@ -165,7 +363,26 @@ public class MessagesPanel extends VBox {
         Node avatar = avatar(id, name, 44);
         Label who = new Label(name);
         who.getStyleClass().add("chat-row-name");
-        if (MessageStore.isGroup(id)) {
+        if (MessageStore.isGuest(id)) {
+            String agent = MessageStore.agentOf(id);
+            Label tag = new Label(agent == null ? "Waiting" : agent.equals(me) ? "You" : agent.split(" ")[0]);
+            tag.getStyleClass().addAll("chat-tag", agent == null ? "waiting" : "group");
+            who.setGraphic(tag);
+            who.setContentDisplay(ContentDisplay.RIGHT);
+            who.setGraphicTextGap(6);
+        } else if (MessageStore.isGuestHistory(id)) {
+            Label tag = new Label("Ended");
+            tag.getStyleClass().addAll("chat-tag", "deleted");
+            who.setGraphic(tag);
+            who.setContentDisplay(ContentDisplay.RIGHT);
+            who.setGraphicTextGap(6);
+        } else if (MessageStore.isDeletedGroup(id)) {
+            Label tag = new Label("Deleted");
+            tag.getStyleClass().addAll("chat-tag", "deleted");
+            who.setGraphic(tag);
+            who.setContentDisplay(ContentDisplay.RIGHT);
+            who.setGraphicTextGap(6);
+        } else if (MessageStore.isGroup(id)) {
             boolean member = MessageStore.participants(id).contains(me);
             Label tag = new Label(member ? "Group" : "Admin view");
             tag.getStyleClass().addAll("chat-tag", member ? "group" : "watch");
@@ -176,7 +393,8 @@ public class MessagesPanel extends VBox {
         List<MessageStore.Message> list = MessageStore.messages(id);
         MessageStore.Message last = list.isEmpty() ? null : list.get(list.size() - 1);
         String preview = last == null ? "No messages yet"
-                : (last.from.equals(me) ? "You: " : MessageStore.isGroup(id) ? last.from.split(" ")[0] + ": " : "") + last.text;
+                : (last.from.equals(me) ? "You: " : MessageStore.isGroup(id)
+                        || MessageStore.isGuest(id) && !last.from.startsWith("@") ? last.from.split(" ")[0] + ": " : "") + last.text;
         Label text = new Label(preview);
         text.getStyleClass().add("chat-row-preview");
         text.setMaxWidth(190);
@@ -201,6 +419,15 @@ public class MessagesPanel extends VBox {
         return row;
     }
 
+    /** Open a chat from another page (e.g. Team › Message). */
+    public void openConversation(String id) {
+        tab = tabOf(id);
+        showHistory = false;
+        tabButtons.forEach((t, b) -> b.setSelected(t.equals(tab)));
+        openChat(id);
+        updateTabCounts();
+    }
+
     private void openChat(String id) {
         open = id;
         search.clear();
@@ -220,17 +447,53 @@ public class MessagesPanel extends VBox {
             chatSub.setText("Pick a chat on the left, or tap + to start one.");
             chatAvatar.getChildren().clear();
             input.setDisable(true);
+            deleteGroup.setVisible(false);
+            deleteGroup.setManaged(false);
+            resetChat.setVisible(false);
+            resetChat.setManaged(false);
             return;
         }
         input.setDisable(false);
+        input.setPromptText("Aa");
+        boolean canDelete = MessageStore.canDelete(me, open);
+        boolean canReset = MessageStore.isGuest(open) && MessageStore.answersGuests(me);
+        resetChat.setVisible(canReset);
+        resetChat.setManaged(canReset);
+        deleteGroup.setVisible(canDelete);
+        deleteGroup.setManaged(canDelete);
         String name = MessageStore.title(open, me);
         chatTitle.setText(name);
         chatAvatar.getChildren().setAll(avatar(open, name, 42));
-        if (MessageStore.isGroup(open)) {
+        if (MessageStore.isGuest(open)) {
+            String agent = MessageStore.agentOf(open);
+            chatSub.setText("Customer  \u00b7  " + (agent == null ? "waiting for a receptionist \u2014 reply to take it"
+                    : "handled by " + (agent.equals(me) ? "you" : agent)));
+        } else if (MessageStore.isGuestHistory(open)) {
+            MessageStore.GuestArchive a = MessageStore.GUEST_HISTORY.get(open);
+            chatSub.setText(a == null ? "Ended chat" : "Customer chat ended by " + a.endedBy + " on " + a.endedAt + "  \u00b7  history (read only)");
+            input.setDisable(true);
+            input.setPromptText("History \u2014 this chat was ended");
+        } else if (MessageStore.isDeletedGroup(open)) {
+            MessageStore.DeletedGroup d = MessageStore.DELETED_GROUPS.get(open);
+            chatSub.setText(d == null ? "Deleted group" : "Deleted by " + d.deletedBy + " on " + d.deletedAt
+                    + "  \u00b7  made by " + d.group.createdBy.split(" ")[0] + "  \u00b7  " + d.group.members.size() + " members");
+            input.setDisable(true);
+            input.setPromptText("History \u2014 this group was deleted");
+        } else if (MessageStore.isGroup(open)) {
             List<String> members = MessageStore.participants(open);
-            boolean watching = !members.contains(me);   // the admin checking another department
+            boolean watching = !members.contains(me);   // the admin checking another group
+            String made = "";
+            if (MessageStore.isCustom(open) && MessageStore.CUSTOM_GROUPS.get(open) != null) {
+                made = "  \u00b7  made by " + MessageStore.CUSTOM_GROUPS.get(open).createdBy.split(" ")[0];
+            }
             chatSub.setText((watching ? "Admin view \u00b7 " : "Group chat \u00b7 ") + members.size() + " members: "
-                    + String.join(", ", firstNames(members)));
+                    + String.join(", ", firstNames(members)) + made);
+            if (watching && MessageStore.isCustom(open)) {
+                input.setDisable(true);
+                input.setPromptText("Admin view \u2014 you can read this group but not post");
+            } else {
+                input.setPromptText("Aa");
+            }
         } else {
             StaffData.Staff other = StaffData.find(name);
             chatSub.setText(other == null ? "" : other.job() + "  ·  " + other.status(LocalTime.now()));
@@ -267,7 +530,8 @@ public class MessagesPanel extends VBox {
         Label time = new Label(m.clock());
         time.getStyleClass().add("chat-time");
         VBox col = new VBox(2);
-        if (!mine && showName && MessageStore.isGroup(open)) {
+        boolean many = MessageStore.isGroup(open) || MessageStore.isGuest(open);
+        if (!mine && showName && many) {
             Label from = new Label(m.from.split(" ")[0]);
             from.getStyleClass().add("chat-from");
             col.getChildren().add(from);
@@ -275,7 +539,7 @@ public class MessagesPanel extends VBox {
         col.getChildren().addAll(text, time);
         col.setAlignment(mine ? Pos.CENTER_RIGHT : Pos.CENTER_LEFT);
         HBox row = new HBox(8);
-        if (!mine && MessageStore.isGroup(open)) {
+        if (!mine && many) {
             Node face = showName ? avatar(null, m.from, 28) : spacer(28);
             row.getChildren().add(face);
         }
@@ -303,6 +567,8 @@ public class MessagesPanel extends VBox {
         messages.getChildren().add(bubble(m, true, true));
         DataStore.save();
         refreshList();
+
+        if (MessageStore.isGuest(chat)) return;   // customers answer themselves (next time they open the chat)
 
         // Someone without a demo login answers automatically after a moment.
         String replier = null;
@@ -363,18 +629,302 @@ public class MessagesPanel extends VBox {
     }
 
     /** Pick someone to message. */
-    private void newMessage() {
-        ChoiceDialog<String> pick = new ChoiceDialog<>();
-        for (StaffData.Staff s : StaffData.TEAM) {
-            if (!s.name().equals(me)) pick.getItems().add(s.name() + " — " + s.job());
+    private void renameOpenGroup() {
+        if (open == null || !MessageStore.canDelete(me, open)) return;
+        String id = open;
+        TextInputDialog ask = new TextInputDialog(MessageStore.title(id, me));
+        ask.setTitle("Change group name");
+        ask.setHeaderText(null);
+        ask.setContentText("Group name:");
+        Ui.prepareDialog(ask, this);
+        ask.showAndWait().map(String::trim).filter(n -> !n.isEmpty()).ifPresent(n -> {
+            String old = MessageStore.title(id, me);
+            if (n.equals(old)) return;
+            MessageStore.renameGroup(id, n, me);
+            StaffData.logActivity(me, "Renamed the group chat \u201c" + old + "\u201d to \u201c" + n + "\u201d");
+            DataStore.save();
+            refreshData();
+        });
+    }
+
+    private void addToOpenGroup() {
+        if (open == null || !MessageStore.canDelete(me, open)) return;
+        String id = open;
+        List<String> in = MessageStore.participants(id);
+        List<String> candidates = new java.util.ArrayList<>();
+        for (StaffData.Staff s : StaffData.TEAM) if (!in.contains(s.name())) candidates.add(s.name());
+        if (candidates.isEmpty()) {
+            Ui.message(this, "Everyone is already in this group.");
+            return;
         }
-        if (pick.getItems().isEmpty()) return;
-        pick.setSelectedItem(pick.getItems().get(0));
-        pick.setTitle("New message");
-        pick.setHeaderText(null);
-        pick.setContentText("Message:");
-        Ui.prepareDialog(pick, this);
-        pick.showAndWait().ifPresent(choice -> openChat(MessageStore.dm(me, choice.split(" — ")[0])));
+        List<String> picked = choosePeople("Add people", "Pick who to add to \u201c" + MessageStore.title(id, me) + "\u201d.",
+                candidates, "Add");
+        if (picked.isEmpty()) return;
+        MessageStore.addMembers(id, picked, me);
+        StaffData.logActivity(me, "Added " + String.join(", ", picked) + " to the group chat \u201c" + MessageStore.title(id, me) + "\u201d");
+        DataStore.save();
+        refreshData();
+    }
+
+    private void removeFromOpenGroup() {
+        if (open == null || !MessageStore.canDelete(me, open)) return;
+        String id = open;
+        MessageStore.CustomGroup g = MessageStore.CUSTOM_GROUPS.get(id);
+        if (g == null) return;
+        List<String> candidates = new java.util.ArrayList<>();
+        for (String m : g.members) if (!m.equalsIgnoreCase(g.createdBy)) candidates.add(m);
+        if (candidates.isEmpty()) {
+            Ui.message(this, "There's nobody to remove (the person who made the group always stays).");
+            return;
+        }
+        List<String> picked = choosePeople("Remove people", "Pick who to remove from \u201c" + g.name
+                + "\u201d. " + g.createdBy.split(" ")[0] + " made the group, so they stay.", candidates, "Remove");
+        if (picked.isEmpty()) return;
+        MessageStore.removeMembers(id, picked, me);
+        StaffData.logActivity(me, "Removed " + String.join(", ", picked) + " from the group chat \u201c" + g.name + "\u201d");
+        DataStore.save();
+        refreshData();
+    }
+
+    /** A list of people with ticks; returns the ones picked (empty if cancelled). */
+    private List<String> choosePeople(String title, String subtitle, List<String> candidates, String action) {
+        java.util.LinkedHashSet<String> chosen = new java.util.LinkedHashSet<>();
+        Label heading = new Label(title);
+        heading.getStyleClass().add("pick-title");
+        Label sub = new Label(subtitle);
+        sub.getStyleClass().add("pick-sub");
+        sub.setWrapText(true);
+        VBox list = new VBox(2);
+        ScrollPane scroll = new ScrollPane(list);
+        scroll.setFitToWidth(true);
+        scroll.setPrefViewportHeight(260);
+        scroll.getStyleClass().add("pick-scroll");
+        Dialog<ButtonType> dialog = new Dialog<>();
+        dialog.setTitle(title);
+        Ui.prepareDialog(dialog, this);
+        dialog.getDialogPane().getStyleClass().add("pick-dialog");
+        ButtonType go = new ButtonType(action, ButtonBar.ButtonData.OK_DONE);
+        dialog.getDialogPane().getButtonTypes().addAll(new ButtonType("Cancel", ButtonBar.ButtonData.CANCEL_CLOSE), go);
+        Button goButton = (Button) dialog.getDialogPane().lookupButton(go);
+        Runnable[] refresh = new Runnable[1];
+        refresh[0] = () -> {
+            list.getChildren().clear();
+            for (String person : candidates) {
+                StaffData.Staff s = StaffData.find(person);
+                boolean on = chosen.contains(person);
+                Label n = new Label(person);
+                n.getStyleClass().add("pick-name");
+                Label j = new Label(s == null ? "" : s.job() + "  \u00b7  " + s.status(LocalTime.now()));
+                j.getStyleClass().add("pick-job");
+                VBox words = new VBox(1, n, j);
+                HBox.setHgrow(words, Priority.ALWAYS);
+                Label tick = new Label(on ? "\u2713" : "");
+                tick.getStyleClass().addAll("pick-tick", on ? "on" : "off");
+                tick.setMinSize(24, 24);
+                tick.setMaxSize(24, 24);
+                tick.setAlignment(Pos.CENTER);
+                HBox row = new HBox(12, avatar(null, person, 38), words, tick);
+                row.setAlignment(Pos.CENTER_LEFT);
+                row.getStyleClass().add("pick-row");
+                if (on) row.getStyleClass().add("on");
+                row.setOnMouseClicked(e -> {
+                    if (!chosen.remove(person)) chosen.add(person);
+                    refresh[0].run();
+                });
+                list.getChildren().add(row);
+            }
+            goButton.setText(chosen.isEmpty() ? action : action + " (" + chosen.size() + ")");
+            goButton.setDisable(chosen.isEmpty());
+        };
+        refresh[0].run();
+        VBox content = new VBox(12, new VBox(2, heading, sub), scroll);
+        content.setPrefWidth(440);
+        dialog.getDialogPane().setContent(content);
+        if (dialog.showAndWait().filter(b -> b == go).isEmpty()) return List.of();
+        return new java.util.ArrayList<>(chosen);
+    }
+
+    private void resetOpenChat() {
+        if (open == null || !MessageStore.isGuest(open) || !MessageStore.answersGuests(me)) return;
+        String name = MessageStore.title(open, me);
+        boolean admin = MessageStore.isAdmin(me);
+        if (!Ui.confirm(this, "End & reset chat", "End the chat with " + name + " and start fresh? The customer goes back to the "
+                + "automatic helper and can ask for a receptionist again. The old messages are kept as history"
+                + (admin ? " (\u21BA in Customers)." : " for the administrator."))) return;
+        MessageStore.resetGuestChat(open, me);
+        StaffData.logActivity(me, "Ended and reset the customer chat with " + name);
+        DataStore.save();
+        open = null;
+        refreshData();
+        main.refreshMessageBadge();
+    }
+
+    private void deleteOpenGroup() {
+        if (open == null || !MessageStore.canDelete(me, open)) return;
+        String name = MessageStore.title(open, me);
+        boolean admin = MessageStore.isAdmin(me);
+        if (!Ui.confirm(this, "Delete group", "Delete \u201c" + name + "\u201d for everyone in it? "
+                + "Its messages are kept as history" + (admin ? " under Groups \u203a Deleted groups." : " for the administrator."))) return;
+        String history = MessageStore.deleteGroup(open, me);
+        StaffData.logActivity(me, "Deleted the group chat \u201c" + name + "\u201d");
+        DataStore.save();
+        open = null;
+        showHistory = false;
+        refreshData();
+        if (admin) Ui.message(this, "Deleted. Its messages are kept in History (the small \u21BA button next to New group).");
+        main.refreshMessageBadge();
+    }
+
+    private void newMessage() {
+        pickPeople(false);
+    }
+
+    private void newGroup() {
+        pickPeople(true);
+    }
+
+    /**
+     * Pick people to message. One person opens a one-to-one chat; two or more make a group chat
+     * (with a name). From "+ New group" a name is always asked for.
+     */
+    private void pickPeople(boolean groupFirst) {
+        java.util.LinkedHashSet<String> chosen = new java.util.LinkedHashSet<>();
+
+        Label heading = new Label(groupFirst ? "New group" : "New message");
+        heading.getStyleClass().add("pick-title");
+        Label hint = new Label("Pick one person for a private chat, or several for a group.");
+        hint.getStyleClass().add("pick-sub");
+
+        // "To:" row with removable chips
+        FlowPane toChips = new FlowPane(6, 6);
+        Label toLabel = new Label("To:");
+        toLabel.getStyleClass().add("pick-to");
+        HBox toRow = new HBox(8, toLabel, toChips);
+        toRow.setAlignment(Pos.CENTER_LEFT);
+        HBox.setHgrow(toChips, Priority.ALWAYS);
+        toRow.getStyleClass().add("pick-to-row");
+
+        TextField find = new TextField();
+        find.setPromptText("Search by name or job");
+        find.setId("pick-search");
+        find.getStyleClass().add("pick-search");
+
+        TextField groupName = new TextField();
+        groupName.setPromptText("Group name, e.g. Night shift");
+        groupName.setId("group-name");
+        groupName.getStyleClass().add("pick-search");
+        Label nameCaption = new Label("Group name");
+        nameCaption.getStyleClass().add("pick-caption");
+        VBox nameBox = new VBox(4, nameCaption, groupName);
+
+        VBox list = new VBox(2);
+        ScrollPane scroll = new ScrollPane(list);
+        scroll.setFitToWidth(true);
+        scroll.setPrefViewportHeight(280);
+        scroll.getStyleClass().add("pick-scroll");
+
+        Label error = new Label();
+        error.getStyleClass().add("pick-error");
+        error.managedProperty().bind(error.textProperty().isNotEmpty());
+
+        Dialog<ButtonType> dialog = new Dialog<>();
+        dialog.setTitle(groupFirst ? "New group" : "New message");
+        Ui.prepareDialog(dialog, this);
+        dialog.getDialogPane().getStyleClass().add("pick-dialog");
+        ButtonType go = new ButtonType("Message", ButtonBar.ButtonData.OK_DONE);
+        dialog.getDialogPane().getButtonTypes().addAll(new ButtonType("Cancel", ButtonBar.ButtonData.CANCEL_CLOSE), go);
+        Button goButton = (Button) dialog.getDialogPane().lookupButton(go);
+
+        Runnable[] refresh = new Runnable[1];
+        refresh[0] = () -> {
+            // chips
+            toChips.getChildren().clear();
+            for (String n : chosen) {
+                Button chip = new Button(n.split(" ")[0] + "  \u2715");
+                chip.getStyleClass().add("pick-chip");
+                chip.setTooltip(new Tooltip("Remove " + n));
+                chip.setOnAction(e -> { chosen.remove(n); refresh[0].run(); });
+                toChips.getChildren().add(chip);
+            }
+            if (chosen.isEmpty()) {
+                Label none = new Label("nobody yet");
+                none.getStyleClass().add("pick-sub");
+                toChips.getChildren().add(none);
+            }
+            // people list
+            String q = find.getText() == null ? "" : find.getText().trim().toLowerCase(Locale.ROOT);
+            list.getChildren().clear();
+            for (StaffData.Staff s : StaffData.TEAM) {
+                if (s.name().equals(me)) continue;
+                if (!q.isEmpty() && !(s.name() + " " + s.job()).toLowerCase(Locale.ROOT).contains(q)) continue;
+                boolean on = chosen.contains(s.name());
+                Label n = new Label(s.name());
+                n.getStyleClass().add("pick-name");
+                Label j = new Label(s.job() + "  \u00b7  " + s.status(LocalTime.now()));
+                j.getStyleClass().add("pick-job");
+                VBox words = new VBox(1, n, j);
+                HBox.setHgrow(words, Priority.ALWAYS);
+                Label tick = new Label(on ? "\u2713" : "");
+                tick.getStyleClass().addAll("pick-tick", on ? "on" : "off");
+                tick.setMinSize(24, 24);
+                tick.setMaxSize(24, 24);
+                tick.setAlignment(Pos.CENTER);
+                HBox row = new HBox(12, avatar(null, s.name(), 38), words, tick);
+                row.setAlignment(Pos.CENTER_LEFT);
+                row.getStyleClass().add("pick-row");
+                if (on) row.getStyleClass().add("on");
+                row.setId("pick-" + s.name().toLowerCase().replace(' ', '-'));
+                row.setOnMouseClicked(e -> {
+                    if (!chosen.remove(s.name())) chosen.add(s.name());
+                    error.setText("");
+                    refresh[0].run();
+                });
+                list.getChildren().add(row);
+            }
+            if (list.getChildren().isEmpty()) {
+                Label none = new Label("Nobody matches \u201c" + find.getText().trim() + "\u201d.");
+                none.getStyleClass().add("pick-sub");
+                list.getChildren().add(none);
+            }
+            // group name only for groups; button text follows the choice
+            boolean group = groupFirst || chosen.size() > 1;
+            nameBox.setVisible(group);
+            nameBox.setManaged(group);
+            heading.setText(group ? "New group" : "New message");
+            goButton.setText(chosen.isEmpty() ? (groupFirst ? "Create group" : "Message")
+                    : group ? "Create group (" + (chosen.size() + 1) + ")" : "Message " + chosen.iterator().next().split(" ")[0]);
+        };
+        find.textProperty().addListener((o, a, b) -> refresh[0].run());
+        refresh[0].run();
+
+        VBox content = new VBox(12, new VBox(2, heading, hint), toRow, nameBox, find, scroll, error);
+        content.setPrefWidth(460);
+        dialog.getDialogPane().setContent(content);
+        goButton.addEventFilter(javafx.event.ActionEvent.ACTION, ev -> {
+            boolean group = groupFirst || chosen.size() > 1;
+            if (chosen.isEmpty()) { error.setText("Pick at least one person."); ev.consume(); return; }
+            if (group && groupName.getText().isBlank()) {
+                error.setText("Give the group a name.");
+                groupName.requestFocus();
+                ev.consume();
+            }
+        });
+        Platform.runLater(find::requestFocus);
+        if (dialog.showAndWait().filter(b -> b == go).isEmpty()) return;
+
+        boolean group = groupFirst || chosen.size() > 1;
+        if (!group) {
+            tab = "Team";
+            if (tabButtons.containsKey("Team")) tabButtons.get("Team").setSelected(true);
+            openChat(MessageStore.dm(me, chosen.iterator().next()));
+            return;
+        }
+        String id = MessageStore.createGroup(groupName.getText().trim(), new java.util.ArrayList<>(chosen), me);
+        DataStore.save();
+        tab = "Groups";
+        if (tabButtons.containsKey("Groups")) tabButtons.get("Groups").setSelected(true);
+        openChat(id);
+        updateTabCounts();
     }
 
     // ---------- helpers ----------
@@ -390,7 +940,8 @@ public class MessagesPanel extends VBox {
             face = new StackPane(new Group(icon));
             face.getStyleClass().addAll("staff-avatar", "avatar-0");
         } else {
-            String[] parts = name.split(" ");
+            String clean = name.startsWith("@") && name.length() > 1 ? name.substring(1) : name;
+            String[] parts = clean.split(" ");
             String initials = (parts[0].substring(0, 1) + (parts.length > 1 ? parts[parts.length - 1].substring(0, 1) : "")).toUpperCase();
             Label l = new Label(initials);
             l.getStyleClass().add("avatar-text");

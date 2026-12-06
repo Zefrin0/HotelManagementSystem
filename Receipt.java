@@ -249,9 +249,7 @@ public final class Receipt {
         Dialog<ButtonType> dialog = new Dialog<>();
         dialog.setTitle("Receipt #" + r.id);
         Ui.prepareDialog(dialog, owner);
-        if (owner.getScene() != null && owner.getScene().getRoot() != null) {
-            dialog.getDialogPane().getStyleClass().addAll(owner.getScene().getRoot().getStyleClass());
-        }
+
         dialog.getDialogPane().getStyleClass().add("receipt-dialog");
         StackPane card = live(r);
         Button save = new Button("Save receipt");

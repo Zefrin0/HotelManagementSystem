@@ -32,6 +32,81 @@ public final class StaffAssistant {
         }
         if (q.contains("help") || q.equals("?")) return help(role);
 
+        // ---------- Records: cancellations, payments, this month ----------
+        if (q.contains("cancel")) return cancelledAnswer(YearMonth.now());
+        if (q.contains("payment") || q.contains("paid") || q.contains("collected")) return paymentsAnswer(YearMonth.now());
+        if (q.contains("this month") && !q.contains("revenue") || q.contains("summary") || q.contains("records")) {
+            return monthAnswer(YearMonth.now());
+        }
+
+        // ---------- Customers waiting for a receptionist ----------
+        if (q.contains("customer") || q.contains("guest chat") || q.contains("waiting")) {
+            List<String> waiting = new ArrayList<>();
+            for (String id : MessageStore.guestChats()) {
+                if (MessageStore.agentOf(id) == null) waiting.add(MessageStore.title(id, ""));
+            }
+            int live = MessageStore.guestChats().size();
+            if (live == 0) return "No customer chats right now.";
+            return live + (live == 1 ? " customer chat" : " customer chats") + " open"
+                    + (waiting.isEmpty() ? ", and everyone has an answer." : ". Waiting for a receptionist: " + String.join(", ", waiting) + ".")
+                    + "\nOpen Messages \u203a Customers to reply.";
+        }
+
+        // ---------- Time off (days off) ----------
+        if (q.contains("time off") || q.contains("day off") || q.contains("days off") || q.contains("absence") || q.contains("absent")) {
+            List<String> pending = new ArrayList<>(), coming = new ArrayList<>();
+            LocalDate today = LocalDate.now();
+            for (StaffData.Absence a : StaffData.ABSENCES) {
+                LocalDate d;
+                try { d = LocalDate.parse(a.date); } catch (Exception ex) { continue; }
+                if (d.isBefore(today)) continue;
+                String line = "\u2022 " + a.staff + " \u2014 " + d.format(java.time.format.DateTimeFormatter.ofPattern("EEE d MMM", Locale.ENGLISH))
+                        + " (" + a.reason.toLowerCase() + (a.substitute.isBlank() ? "" : ", " + a.substitute.split(" ")[0] + " covers") + ")";
+                if (a.status.equals("Pending")) pending.add(line);
+                else if (a.status.equals("Approved")) coming.add(line);
+            }
+            if (pending.isEmpty() && coming.isEmpty()) return "No upcoming days off and no requests waiting.";
+            StringBuilder sb = new StringBuilder();
+            if (!pending.isEmpty()) sb.append("Waiting for a decision (").append(pending.size()).append("):\n").append(String.join("\n", pending));
+            if (!coming.isEmpty()) {
+                if (sb.length() > 0) sb.append("\n");
+                sb.append("Approved days off (").append(coming.size()).append("):\n").append(String.join("\n", coming.subList(0, Math.min(8, coming.size()))));
+            }
+            return sb.toString();
+        }
+
+        // ---------- Accounts (admin) ----------
+        if (q.contains("account") || q.contains("login")) {
+            if (role != Role.ADMIN) return "Only administrators can see accounts.";
+            int admins = 0, receps = 0, staff = 0;
+            for (String demo : new String[]{"admin", "receptionist", "staff"}) {
+                if (StaffData.loginRemoved(demo)) continue;
+                if (demo.equals("admin")) admins++; else if (demo.equals("receptionist")) receps++; else staff++;
+            }
+            int customers = LoginPanel.customerAccounts().size() + (StaffData.loginRemoved("customer") ? 0 : 1);
+            for (StaffData.Account a : StaffData.CREATED.values()) {
+                switch (a.role) {
+                    case ADMIN -> admins++;
+                    case RECEPTIONIST -> receps++;
+                    case EMPLOYEE -> staff++;
+                    case CUSTOMER -> customers++;
+                }
+            }
+            return "Accounts that can sign in:\n\u2022 Administrators: " + admins + "\n\u2022 Receptionists: " + receps
+                    + "\n\u2022 Staff: " + staff + "\n\u2022 Customers: " + customers
+                    + "\nRemoved (kept, can be restored): " + StaffData.REMOVED.size() + ". Open the Accounts tab to manage them.";
+        }
+
+        // ---------- Group chats ----------
+        if (q.contains("group")) {
+            int custom = MessageStore.CUSTOM_GROUPS.size();
+            List<String> names = new ArrayList<>();
+            for (MessageStore.CustomGroup g : MessageStore.CUSTOM_GROUPS.values()) names.add(g.name + " (" + g.members.size() + ")");
+            return "Department chats: " + String.join(", ", MessageStore.GROUPS.values()) + ".\n"
+                    + (custom == 0 ? "No group chats made by the team yet." : "Group chats made by the team (" + custom + "): " + String.join(", ", names) + ".")
+                    + (role == Role.ADMIN ? "\nDeleted groups kept as history: " + MessageStore.DELETED_GROUPS.size() + "." : "");
+        }
+
         // ---------- Revenue ----------
         if (q.contains("revenue") || q.contains("sales") || q.contains("income") || q.contains("earn")) {
             if (role != Role.ADMIN) return "Only administrators can see revenue. Ask your manager, or sign in as admin.";
@@ -74,7 +149,85 @@ public final class StaffAssistant {
         return "You can ask me:\n• find <name or job>, e.g. “find Carla” or “search housekeeping”\n"
                 + "• who's on duty / off duty / on leave?\n"
                 + (role == Role.ADMIN ? "• revenue for a month or year, e.g. “november revenue”, “revenue last month”, “revenue 2026”\n" : "")
+                + "• this month, cancelled this month, payments this month\n"
+                + "• time off, customers waiting, group chats" + (role == Role.ADMIN ? ", accounts" : "") + "\n"
                 + "• pending requests, arrivals today, departures today, rooms";
+    }
+
+    // =================================================================
+    // Records (same numbers as the Records page)
+    // =================================================================
+
+    private static String monthName(YearMonth m) {
+        return m.getMonth().getDisplayName(TextStyle.FULL, Locale.ENGLISH) + " " + m.getYear();
+    }
+
+    private static boolean inMonth(HotelData.Reservation r, YearMonth m) {
+        try {
+            return YearMonth.from(LocalDate.parse(r.checkIn)).equals(m);
+        } catch (Exception ex) {
+            return false;
+        }
+    }
+
+    private static double worth(HotelData.Reservation r) {
+        if (!r.status.equalsIgnoreCase("Cancelled")) return HotelData.getTotalBill(r.id);
+        try {
+            long n = java.time.temporal.ChronoUnit.DAYS.between(LocalDate.parse(r.checkIn), LocalDate.parse(r.checkOut));
+            return Math.max(0, n) * r.ratePerNight;
+        } catch (Exception ex) {
+            return 0;
+        }
+    }
+
+    private static String monthAnswer(YearMonth m) {
+        int bookings = 0, cancelled = 0;
+        double total = 0, paid = 0, cancelledAmount = 0;
+        for (HotelData.Reservation r : HotelData.reservations) {
+            if (!inMonth(r, m)) continue;
+            if (r.status.equalsIgnoreCase("Cancelled")) {
+                cancelled++;
+                cancelledAmount += Math.max(0, worth(r) - r.payment);
+            } else {
+                bookings++;
+                total += worth(r);
+                paid += r.payment;
+            }
+        }
+        return monthName(m) + ":\n\u2022 Bookings: " + bookings + "\n\u2022 Total amount: " + Ui.money(total)
+                + "\n\u2022 Paid so far: " + Ui.money(paid) + "\n\u2022 Still to pay: " + Ui.money(Math.max(0, total - paid))
+                + "\n\u2022 Cancelled: " + cancelled + " (" + Ui.money(cancelledAmount) + " not paid)";
+    }
+
+    private static String cancelledAnswer(YearMonth m) {
+        List<String> lines = new ArrayList<>();
+        double amount = 0;
+        for (HotelData.Reservation r : HotelData.reservations) {
+            if (!inMonth(r, m) || !r.status.equalsIgnoreCase("Cancelled")) continue;
+            double part = Math.max(0, worth(r) - r.payment);
+            amount += part;
+            lines.add("\u2022 " + r.guest + " \u2014 #" + r.id + ", Room " + r.roomNumber + ": " + Ui.money(part)
+                    + (r.payment > 0 ? " (had paid " + Ui.money(r.payment) + ")" : ""));
+        }
+        if (lines.isEmpty()) return "No cancellations in " + monthName(m) + ".";
+        return lines.size() + (lines.size() == 1 ? " cancellation" : " cancellations") + " in " + monthName(m)
+                + ", cancelled amount " + Ui.money(amount) + ":\n" + String.join("\n", lines.subList(0, Math.min(8, lines.size())))
+                + (lines.size() > 8 ? "\n\u2026and " + (lines.size() - 8) + " more (see Records)." : "");
+    }
+
+    private static String paymentsAnswer(YearMonth m) {
+        List<String> lines = new ArrayList<>();
+        double total = 0;
+        for (HotelData.Reservation r : HotelData.reservations) {
+            if (!inMonth(r, m) || r.payment <= 0) continue;
+            total += r.payment;
+            lines.add("\u2022 " + r.guest + " \u2014 " + Ui.money(r.payment)
+                    + (r.paymentMethod == null || r.paymentMethod.isBlank() ? "" : " by " + r.paymentMethod.toLowerCase()));
+        }
+        if (lines.isEmpty()) return "No payments recorded for " + monthName(m) + " yet.";
+        return Ui.money(total) + " received in " + monthName(m) + " from " + lines.size() + (lines.size() == 1 ? " booking" : " bookings")
+                + ":\n" + String.join("\n", lines.subList(0, Math.min(8, lines.size())))
+                + (lines.size() > 8 ? "\n\u2026and " + (lines.size() - 8) + " more (see Records)." : "");
     }
 
     // =================================================================

@@ -426,41 +426,115 @@ public class GuestManagePanel extends VBox {
         double rate = Receipt.rate(r);
         int[] extra = {1};
 
-        Label nowOut = new Label("Current check-out:  " + Receipt.day(r.checkOut));
-        nowOut.getStyleClass().add("sheet-line");
+        // Dates: current check-out  ->  new check-out, as two little calendar cards
+        VBox newDate = new VBox();
+        HBox dates = new HBox(14);
+        dates.setAlignment(Pos.CENTER);
+        dates.getStyleClass().add("extend-dates");
+        Label arrow = new Label("\u2192");
+        arrow.getStyleClass().add("extend-arrow");
+
+        // Stepper: big number in the middle, round - and + buttons
         Button minus = new Button("\u2212");
         Button plus = new Button("+");
-        minus.getStyleClass().add("stepper-button");
-        plus.getStyleClass().add("stepper-button");
-        Label count = new Label();
-        count.getStyleClass().add("stepper-value");
-        count.setMinWidth(120);
-        count.setAlignment(Pos.CENTER);
-        HBox stepper = new HBox(10, minus, count, plus);
-        stepper.setAlignment(Pos.CENTER_LEFT);
-        stepper.getStyleClass().add("stepper");
-        Label preview = new Label();
-        preview.getStyleClass().add("sheet-preview");
+        minus.getStyleClass().addAll("stepper-button", "extend-step");
+        plus.getStyleClass().addAll("stepper-button", "extend-step");
+        minus.setId("extend-minus");
+        plus.setId("extend-plus");
+        Label number = new Label();
+        number.getStyleClass().add("extend-number");
+        Label unit = new Label();
+        unit.getStyleClass().add("extend-unit");
+        VBox middle = new VBox(0, number, unit);
+        middle.setAlignment(Pos.CENTER);
+        middle.setMinWidth(110);
+        HBox stepper = new HBox(22, minus, middle, plus);
+        stepper.setAlignment(Pos.CENTER);
+
+        // Quick picks
+        HBox quick = new HBox(8);
+        quick.setAlignment(Pos.CENTER);
+        List<ToggleButton> picks = new ArrayList<>();
+        for (int n : new int[]{1, 2, 3, 5, 7}) {
+            ToggleButton chip = new ToggleButton(n + (n == 1 ? " night" : " nights"));
+            chip.getStyleClass().add("extend-chip");
+            chip.setMinWidth(Region.USE_PREF_SIZE);
+            chip.setUserData(n);
+            picks.add(chip);
+            quick.getChildren().add(chip);
+        }
+
+        // Price: rate x nights = extra cost
+        Label calc = new Label();
+        calc.getStyleClass().add("extend-calc");
+        Label cost = new Label();
+        cost.getStyleClass().add("extend-cost");
+        Label costCaption = new Label("Extra cost");
+        costCaption.getStyleClass().add("extend-cost-caption");
+        Region gap = new Region();
+        HBox.setHgrow(gap, Priority.ALWAYS);
+        HBox totalRow = new HBox(8, new VBox(2, costCaption, calc), gap, cost);
+        totalRow.setAlignment(Pos.CENTER_LEFT);
+        totalRow.getStyleClass().add("extend-total");
+        Label note = new Label("Paid the same way as your booking. The front desk is told right away.");
+        note.getStyleClass().add("sheet-sub");
+        note.setWrapText(true);
+
+        Label error = sheetError();
+        Dialog<ButtonType> sheet = sheet("Stay a little longer",
+                "Reservation #" + r.id + "  \u00b7  Room " + r.roomNumber,
+                new VBox(16, dates, new VBox(12, stepper, quick), totalRow, note, error), "Add nights");
+        Button ok = (Button) sheet.getDialogPane().lookupButton(sheet.getDialogPane().getButtonTypes().get(1));
+
         Runnable refresh = () -> {
-            count.setText(extra[0] + (extra[0] == 1 ? " extra night" : " extra nights"));
-            minus.setDisable(extra[0] <= 1);
-            plus.setDisable(extra[0] >= 14);
-            preview.setText("New check-out:  " + Receipt.day(oldOut.plusDays(extra[0]).toString())
-                    + "\nExtra cost:  +" + Ui.money(rate * extra[0]));
+            int n = extra[0];
+            LocalDate out = oldOut.plusDays(n);
+            dates.getChildren().setAll(calendarCard("Check-out now", oldOut, false), arrow, calendarCard("New check-out", out, true));
+            number.setText(String.valueOf(n));
+            unit.setText(n == 1 ? "extra night" : "extra nights");
+            minus.setDisable(n <= 1);
+            plus.setDisable(n >= 14);
+            for (ToggleButton chip : picks) chip.setSelected((int) chip.getUserData() == n);
+            calc.setText(Ui.money(rate) + " \u00d7 " + n + (n == 1 ? " night" : " nights"));
+            cost.setText("+" + Ui.money(rate * n));
+            ok.setText("Add " + n + (n == 1 ? " night" : " nights") + "  \u00b7  " + Ui.money(rate * n));
+            ScaleTransition pop = new ScaleTransition(Duration.millis(140), number);
+            pop.setFromX(0.85);
+            pop.setFromY(0.85);
+            pop.setToX(1);
+            pop.setToY(1);
+            pop.play();
         };
         minus.setOnAction(e -> { extra[0]--; refresh.run(); });
         plus.setOnAction(e -> { extra[0]++; refresh.run(); });
+        for (ToggleButton chip : picks) chip.setOnAction(e -> { extra[0] = (int) chip.getUserData(); refresh.run(); });
         refresh.run();
-        Label error = sheetError();
 
-        Dialog<ButtonType> sheet = sheet("Add extra nights",
-                "Reservation #" + r.id + "  \u00b7  Room " + r.roomNumber,
-                new VBox(14, nowOut, labelled("How many more nights?", stepper), preview, error), "Add nights");
         guard(sheet, error, () -> HotelData.extendStay(r.id, oldOut.plusDays(extra[0])));
         if (sheet.showAndWait().filter(bt -> bt.getButtonData() == ButtonBar.ButtonData.OK_DONE).isEmpty()) return;
         DataStore.save();
         refreshData();
         Ui.message(this, "Done! " + extra[0] + (extra[0] == 1 ? " night was" : " nights were") + " added to your stay.");
+    }
+
+    /** A small calendar card: caption, month, big day number, weekday. */
+    private static VBox calendarCard(String caption, LocalDate date, boolean highlight) {
+        java.time.format.DateTimeFormatter month = java.time.format.DateTimeFormatter.ofPattern("MMM yyyy", java.util.Locale.ENGLISH);
+        java.time.format.DateTimeFormatter weekday = java.time.format.DateTimeFormatter.ofPattern("EEEE", java.util.Locale.ENGLISH);
+        Label cap = new Label(caption);
+        cap.getStyleClass().add("cal-caption");
+        Label m = new Label(date.format(month).toUpperCase());
+        m.getStyleClass().add("cal-month");
+        Label d = new Label(String.valueOf(date.getDayOfMonth()));
+        d.getStyleClass().add("cal-day");
+        Label w = new Label(date.format(weekday));
+        w.getStyleClass().add("cal-weekday");
+        VBox face = new VBox(0, m, d, w);
+        face.setAlignment(Pos.CENTER);
+        face.getStyleClass().addAll("cal-card", highlight ? "cal-new" : "cal-old");
+        VBox box = new VBox(6, cap, face);
+        box.setAlignment(Pos.CENTER);
+        return box;
     }
 
     private void cancelBooking() {

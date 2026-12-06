@@ -251,3 +251,106 @@ Customers and staff sign in on the same form. There is no role picker: the syste
 - Under each record: **Search** and **History (n)**. Both open the full record with a search box + Search button, filter chips by kind, and days grouped as Today / Yesterday / date.
 - Every record line that names a person has **View info: <name>** links (up to 2). Current staff show job, shift, rest day, status, daily rate, logins, group chat, time off and shifts they cover; customers show their login and bookings; removed people show their kept data (with Restore); deleted people show their info sheet.
 - The Activity record now has its own card (**Activity**) under the Accounts card, instead of sitting inside it.
+
+### Real QR code (Payment > QR code)
+- The QR code is now real and scannable (`QrCode.java`, written for this project, no library). Scanning it shows the text "Paid".
+- The text is `PaymentOptions.QR_TEXT`. Change it to show something else.
+
+### Add extra nights (History) redesign
+- Two calendar cards: **Check-out now → New check-out** (the new one is highlighted and updates as you change the number).
+- Big number with round − / + buttons, plus quick picks: 1, 2, 3, 5, 7 nights (max 14).
+- Price box: "₱1,500.00 × 2 nights" and the extra cost in large text. The main button shows the total, e.g. "Add 2 nights · ₱3,000.00".
+
+### Book a reserved room in advance
+- A room that is Reserved or Occupied now is no longer locked. Its card shows "Booked until Sat, 12 Dec · free from then" and the button reads **Book from 12 Dec**.
+- Clicking it opens Book a Room with the check-in set to the first free night (keeping the number of nights you picked, or 1 night). Back-to-back bookings are skipped over (`HotelData.nextFreeDate`).
+- Rooms under Maintenance or Unavailable stay locked.
+
+### Tabs keep working after changing a booking
+- Notifications (toasts) no longer catch clicks, so the Rooms / Book a Room tabs under them always respond.
+- Each page refreshes on its own: if one page hits a problem, the others and the tabs still work. Any problem shows a short note and the full details are printed in the terminal.
+- The receipt pop-up only takes the light/dark theme from the window (not its other style classes).
+
+### Rooms and Book a Room are connected
+- Both pages share the same check-in and check-out dates: change them on one page and the other follows.
+- Pressing **Book** on a room saves it as your choice, even before you pick dates. When the dates are set it's selected in step 2 (filters that would hide it are cleared). If it's taken on those dates you're told when it's free, and it stays saved.
+- The choice (dates + room) is saved per account, so it's still there after signing out and back in. It's cleared once the booking is sent or you start a new one.
+- Pressing **Book** on the Rooms page opens Book a Room with that room added in step 2, even before any dates are picked ("Room 502 is added. Choose your dates in step 1 to book it."). The page scrolls to step 2 and the tile pulses.
+- When a room is added from the Rooms page, its type and building chips in step 2 (e.g. **Single** + **Garden Wing**) are selected for you.
+
+### Faster buttons and tabs
+- Opening a tab refreshes only that page (before, every page was rebuilt on every click).
+- The Rooms page keeps its room cards when nothing changed (same dates, filters and bookings) instead of rebuilding all 21, and it doesn't rebuild at all while hidden.
+
+### Smoother everywhere
+- Shadows use a faster blur (three-pass box instead of gaussian, large ones a bit smaller): the biggest cost when anything moves.
+- The mouse light on room cards moves a ready-made spot instead of restyling the card on every mouse move.
+- Hover lifts and page changes are drawn as cached pictures while they animate; page changes are a little quicker.
+- Wheel scrolling glides for 280 ms instead of 450 ms, so it feels more direct.
+
+### Smoother sign-in
+- Signing in and out keeps the same window (same size and place) and plays a slow, smooth transition (about 1 second): the old screen gently zooms and fades away while the new one fades in and rises into place. The new screen is laid out under a picture of the old one first, so the animation doesn't stutter.
+- Only the first page is built at sign-in; the other pages are built quietly one by one right after the screen appears (or when first opened), so sign-in doesn't freeze.
+- The floating chat button sits further to the right (16 px from the window edge).
+
+### Forgot password (working)
+- **Forgot password?** on the sign-in screen opens a 3-step reset: 1) your username, 2) a 6-digit code, 3) a new password (typed twice, with a strength hint).
+- No email server is connected, so the code is shown in a "Demo inbox" box in the window. Codes last 10 minutes; 3 wrong tries make a new code; "Send a new code" is there too.
+- The new password works right away for any account (customers, staff, receptionists, admins, demo logins too) and is saved. The demo list on the sign-in screen shows the new password. The reset is written to the admin's Activity record.
+
+### Customers can talk to a real receptionist
+- The customer chat has a new first chip, **Talk to a receptionist**. Tapping it (or typing after it) sends the message to the front desk instead of the automatic helper. The chat says the request was sent, and the header shows "Waiting for a receptionist…".
+- Receptionists (and the admin) see it under **Messages › Customers**, separate from **Team** (staff and management chats). Each customer chat shows **Waiting** until someone replies, then who is handling it. Tab labels show unread counts, and the Messages tab badge counts customer messages too.
+- When a receptionist replies, the customer's chat header changes from "Front Desk" to that receptionist's name and job (e.g. **Carla Mendoza · Receptionist · Front desk**), and their replies show with their name.
+- The conversation is saved. A customer sees new replies the next time they open the chat (it also checks every few seconds while open).
+- Try it: sign in as **customer**, tap Talk to a receptionist, send a message, sign out; sign in as **receptionist**, open Messages › Customers and reply; sign in as **customer** again and open the chat.
+- On the Messages page the assistant's chat button is no longer floating over the page: it sits at the top right of the open chat, next to the person's name. Other pages keep the round button in the corner.
+- Every administrator (the demo admin and any admin account added under Accounts) sees **Messages › Customers** and can reply to customers.
+
+### Make your own group chats
+- Messages has a **Groups** tab for everyone (staff, receptionists, admin). **+ New group** asks for a name and the people (with search); you're added automatically. The group opens right away and is saved.
+- Department chats stay under **Team**; customer chats under **Customers** (front desk and admin).
+- The admin also sees every group they're not in, in a separate section **Other groups · admin view (read only)**: they can read them but not post, and they don't count as unread.
+- **New message** (the + button) is redesigned: a "To:" row with removable name chips, a search box, and a list of people with their job, status and a tick. Pick one person to open a private chat, or several to make a group (a group name box appears). The button says what will happen, e.g. "Message Carla" or "Create group (4)". "+ New group" uses the same window.
+
+### Chat list sections and deleting groups
+- The chat list is split into headed sections so nothing is mixed: **Your department**, **Other departments · admin view**, **Direct messages** (Team tab); **Your groups**, **Other groups · admin view**, **Deleted groups · history** (Groups tab).
+- **Delete group** (red, in the chat's header): the admin can delete any group; staff and receptionists only groups they made. Members lose the group, but its messages are kept: the admin finds them under **Deleted groups · history** (read only, tagged "Deleted", with who deleted it and when). Deleting is also written to the Activity record.
+- The group's **⋯** button (top right of the chat, for the person who made the group and the admin) has: **Change group name**, **Add people**, **Remove people** (the maker always stays) and **Delete group**. Each change is shown in the chat (e.g. "Carla added Lea and Ivy.") and written to the Activity record.
+- Admin: deleted groups are no longer in the normal Groups list. A small **↺ n** button next to **+ New group** opens the history (deleted groups, read only); **‹ Back to groups** returns.
+
+### Team page (admin)
+- A new **Team** tab in the admin's top bar (one tab). Inside, one selector bar: **Overview** and **Members** (plus a search box for members).
+- **Overview**: one tile per department (Housekeeping, Front Desk (Reception), Kitchen & Restaurant, Maintenance & Security, Management) with how many are on duty, off and on leave, and their faces. Tap a tile to see its people.
+- **Members**: everyone grouped by department, each department in its own area: name, job, shift and hours, daily rate, status, and a **Message** button. Each area also has **Group chat ›**.
+- Team › Members rows now work exactly like the Dashboard's team list: the status pill is a menu (other statuses, Back to shift, Remove), plus **Set day off**, plus **Message**. Changes made on either page show on both.
+- Dashboard team list: when more than 15 people match, only 15 are shown with a **See more (n more)** button (and **See less**).
+- Sign-in lag fix: pressing Sign in first shows "Signing in…", then opens the workspace. During the transition only a picture of the old screen moves (zooms gently and dissolves); the new screen underneath is not scaled or buffered, so it can't stutter. The other pages are built only after the transition, one every ~0.16 s.
+
+### Accounts page (admin)
+- A new **Accounts** tab (accounts moved off the Dashboard; the Activity record stays there).
+- Its own look, different from Team: a coloured counter strip (Administrators, Receptionists, Staff, Customers, Removed), a side list of **account types**, and a **table** (Name, Username, Type, Added, actions) with search.
+- Each type is kept apart: pick Administrators, Receptionists, Staff, Customers, or All. **Removed** lists removed people with View / Restore / Delete.
+- Actions: **+ New account**, **Set password** (the admin sets a new password for anyone), **Remove** (not your own account). Everything still goes to the Activity record.
+
+### Month money summary, Accounts tweaks
+- **This month** box (receptionist **Reservations** page, and the Dashboard for the receptionist and the admin): bookings, total amount, paid so far, still to pay, and **cancelled** (how many and how much), by check-in month. ‹ › change the month; "This month" jumps back.
+- Accounts: **+ New account** now sits in the counters row, same pill size, at the far right. The page also shows the **Activity record** (same as the Dashboard, with Search and History).
+
+### Records (receptionist tab, and the bottom of the admin's Reports)
+- The month summary on top (‹ › to change month), then three lists for that month: **Cancelled** (guest name, account/contact, reservation, dates, what the booking was worth and **what they had paid**), **Payments** (who paid, when, how, how much), and **All bookings**. Search by guest, room or reservation number.
+- Receptionist: new **Records** tab. Admin: the same Records section is added at the bottom of **Reports**.
+- Admin: **Records** is now a red button in the top bar, right of the light/dark button. Records only shows when you press it (its own page); it's no longer at the bottom of Reports.
+
+### Reservations page (receptionist) reorganised
+- Three clear parts: a header (title + **+ Book reservation**), **This month** money, and one card with the list.
+- The list card has filter chips with counts (All, Pending approval, Reserved, Checked In, Checked Out, Cancelled), a search box, and the actions for the selected booking (Approve request, Update / extend stay, Cancel booking) right above the table, showing which booking is selected.
+
+### Reset customer chats (receptionist and admin)
+- In **Messages › Customers**, an open customer chat has a red **End & reset chat** button. The customer goes back to the automatic helper (their chat says the front desk ended it) and can ask for a receptionist again.
+- The old conversation is kept: the admin's Customers tab has a small **↺ n** button with the ended chats (read only, tagged "Ended", with who ended it and when). Receptionists can reset but don't see the history. Each reset is written to the Activity record.
+
+### Search buttons and the staff chat assistant
+- Every **Search** button (Accounts, Records, team list, activity history, info windows) now uses the same readable teal style.
+- The hotel assistant chat (admin, receptionist, staff) knows the newer features: **This month** (bookings, total, paid, still to pay, cancelled), **Cancelled this month** (names and cancelled amounts), **Payments this month**, **Time off** (waiting and approved), **Customers waiting** for a receptionist, **Group chats**, and **Accounts** (admin). Quick-reply chips are set per role.
+- Admin: next to the red **Records** button there is now a red **Reservations** button (shown on Reports, Reservations and Records). It opens the same Reservations page as the front desk (filters, search, approve, update, cancel with the new cancel window).

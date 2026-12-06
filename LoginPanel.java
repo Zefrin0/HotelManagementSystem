@@ -139,10 +139,7 @@ public class LoginPanel extends StackPane {
         Hyperlink forgot = new Hyperlink("Forgot password?");
         forgot.setId("forgot-password");
         forgot.getStyleClass().add("login-link");
-        forgot.setOnAction(e -> Ui.message(this,
-                "Staff: ask the hotel administrator to reset your password.\n"
-                        + "Customers: you can create a new account with \u201cCreate an account\u201d.\n\n"
-                        + "This is a demo, so the demo logins are listed on the sign-in screen."));
+        forgot.setOnAction(e -> resetPassword(username, password));
         Region optionsSpace = new Region();
         HBox.setHgrow(optionsSpace, Priority.ALWAYS);
         HBox options = new HBox(remember, optionsSpace, forgot);
@@ -161,7 +158,19 @@ public class LoginPanel extends StackPane {
                 if (remember.isSelected()) prefs().put(REMEMBER_KEY, username.getText().trim());
                 else prefs().remove(REMEMBER_KEY);
                 main.setSignedInUser(username.getText());
-                main.enterWorkspace(who);
+                if (Boolean.getBoolean("hotel.noPersist")) {   // tests: sign in straight away
+                    main.enterWorkspace(who);
+                } else {
+                    // Show "Signing in…" first, so the click answers at once; then open the workspace.
+                    Button self = (Button) lookup("#staff-login");
+                    if (self != null) {
+                        self.setText("Signing in\u2026");
+                        self.setDisable(true);
+                    }
+                    PauseTransition beat = new PauseTransition(Duration.millis(60));
+                    beat.setOnFinished(ev -> main.enterWorkspace(who));
+                    beat.play();
+                }
             } else {
                 error.setText("Wrong username or password. Pick a demo account below or try again.");
                 password.clear();
@@ -247,7 +256,7 @@ public class LoginPanel extends StackPane {
         u.getStyleClass().add("demo-user");
         Region gap = new Region();
         HBox.setHgrow(gap, Priority.ALWAYS);
-        Label p = new Label(pass);
+        Label p = new Label(PASSWORD_RESETS.getOrDefault(user, pass));
         p.getStyleClass().add("demo-pass");
         HBox row = new HBox(10, tagBox, u, gap, p);
         row.setAlignment(Pos.CENTER_LEFT);
@@ -256,7 +265,7 @@ public class LoginPanel extends StackPane {
         row.setMaxWidth(Double.MAX_VALUE);
         row.setOnMouseClicked(e -> {
             username.setText(user);
-            password.setText(pass);
+            password.setText(PASSWORD_RESETS.getOrDefault(user, pass));
             password.requestFocus();
         });
         return row;
@@ -287,6 +296,236 @@ public class LoginPanel extends StackPane {
         return CUSTOMER_ACCOUNTS;
     }
 
+    /** New passwords set with "Forgot password?" (username -> password). Saved by DataStore. */
+    private static final Map<String, String> PASSWORD_RESETS = new HashMap<>();
+
+    static Map<String, String> passwordResets() {
+        return PASSWORD_RESETS;
+    }
+
+    /** The role of an existing (not removed) account, or null if there's no such account. */
+    static Role roleOf(String user) {
+        if (user == null || StaffData.loginRemoved(user)) return null;
+        if (CUSTOMER_ACCOUNTS.containsKey(user)) return Role.CUSTOMER;
+        StaffData.Account account = StaffData.CREATED.get(user);
+        if (account != null) return account.role;
+        return switch (user) {
+            case "customer" -> Role.CUSTOMER;
+            case "receptionist" -> Role.RECEPTIONIST;
+            case "admin" -> Role.ADMIN;
+            case "staff" -> Role.EMPLOYEE;
+            default -> null;
+        };
+    }
+
+    /** The account's current password (used to stop "new password = old password"). */
+    private static String currentPassword(String user) {
+        if (PASSWORD_RESETS.containsKey(user)) return PASSWORD_RESETS.get(user);
+        if (CUSTOMER_ACCOUNTS.containsKey(user)) return CUSTOMER_ACCOUNTS.get(user);
+        StaffData.Account account = StaffData.CREATED.get(user);
+        if (account != null) return account.password;
+        return switch (user) {
+            case "customer" -> "customer123";
+            case "receptionist" -> "reception123";
+            case "admin" -> "admin123";
+            case "staff" -> "staff123";
+            default -> "";
+        };
+    }
+
+    // =================================================================
+    // Forgot password: 1) username  2) 6-digit code  3) new password
+    // =================================================================
+
+    private void resetPassword(TextField usernameField, PasswordField passwordField) {
+        Dialog<ButtonType> dialog = new Dialog<>();
+        dialog.setTitle("Reset your password");
+        Ui.prepareDialog(dialog, this);
+        dialog.getDialogPane().getStyleClass().add("reset-dialog");
+        dialog.getDialogPane().getButtonTypes().add(new ButtonType("Cancel", ButtonBar.ButtonData.CANCEL_CLOSE));
+
+        // Step dots
+        Label[] dots = {new Label(), new Label(), new Label()};
+        HBox dotRow = new HBox(6);
+        for (Label d : dots) {
+            d.getStyleClass().add("reset-dot");
+            d.setMinSize(26, 6);
+            d.setMaxSize(26, 6);
+            dotRow.getChildren().add(d);
+        }
+        Label title = new Label();
+        title.getStyleClass().add("reset-title");
+        Label sub = new Label();
+        sub.getStyleClass().add("reset-sub");
+        sub.setWrapText(true);
+        Label error = new Label();
+        error.getStyleClass().add("reset-error");
+        error.setWrapText(true);
+        error.managedProperty().bind(error.textProperty().isNotEmpty());
+        StackPane body = new StackPane();
+        body.setAlignment(Pos.TOP_LEFT);
+        VBox content = new VBox(14, dotRow, new VBox(4, title, sub), body, error);
+        content.setPrefWidth(420);
+        content.setPadding(new Insets(6, 4, 0, 4));
+        dialog.getDialogPane().setContent(content);
+
+        String[] who = {null};
+        String[] code = {null};
+        long[] codeTime = {0};
+        int[] tries = {0};
+
+        // ---- Step 1: username
+        TextField user = new TextField(usernameField.getText() == null ? "" : usernameField.getText().trim());
+        user.setPromptText("Your username");
+        user.setId("reset-username");
+        user.getStyleClass().add("reset-field");
+        Button next1 = resetButton("Send code", "reset-send");
+        VBox step1 = new VBox(12, user, next1);
+
+        // ---- Step 2: code
+        Label inboxNote = new Label("Demo inbox: no email is sent in this demo, so your code is shown here.");
+        inboxNote.getStyleClass().add("reset-inbox-note");
+        inboxNote.setWrapText(true);
+        inboxNote.setMinHeight(Region.USE_PREF_SIZE);
+        Label codeShown = new Label();
+        codeShown.setId("reset-code-shown");
+        codeShown.getStyleClass().add("reset-inbox-code");
+        codeShown.setMinWidth(Region.USE_PREF_SIZE);
+        Label codeWhen = new Label("Works for 10 minutes");
+        codeWhen.getStyleClass().add("reset-inbox-note");
+        Region codeGap = new Region();
+        HBox.setHgrow(codeGap, Priority.ALWAYS);
+        HBox codeRow = new HBox(10, new Label("Your code:") {{ getStyleClass().add("reset-inbox-note"); }}, codeShown, codeGap, codeWhen);
+        codeRow.setAlignment(Pos.CENTER_LEFT);
+        VBox inbox = new VBox(6, inboxNote, codeRow);
+        inbox.getStyleClass().add("reset-inbox");
+        inbox.setMaxWidth(Double.MAX_VALUE);
+        TextField codeField = new TextField();
+        codeField.setPromptText("6-digit code");
+        codeField.setId("reset-code");
+        codeField.getStyleClass().addAll("reset-field", "reset-code-field");
+        codeField.textProperty().addListener((o, a, b) -> {
+            String digits = b.replaceAll("\\D", "");
+            if (digits.length() > 6) digits = digits.substring(0, 6);
+            if (!digits.equals(b)) codeField.setText(digits);
+        });
+        Button next2 = resetButton("Verify", "reset-verify");
+        Hyperlink resend = new Hyperlink("Send a new code");
+        resend.getStyleClass().add("reset-link");
+        Hyperlink back2 = new Hyperlink("Use another username");
+        back2.getStyleClass().add("reset-link");
+        HBox links2 = new HBox(14, resend, back2);
+        VBox step2 = new VBox(12, inbox, codeField, next2, links2);
+
+        // ---- Step 3: new password
+        PasswordField pass1 = new PasswordField();
+        pass1.setPromptText("New password (at least 6 characters)");
+        pass1.setId("reset-new");
+        pass1.getStyleClass().add("reset-field");
+        PasswordField pass2 = new PasswordField();
+        pass2.setPromptText("Type it again");
+        pass2.setId("reset-confirm");
+        pass2.getStyleClass().add("reset-field");
+        Label strength = new Label();
+        strength.getStyleClass().add("reset-strength");
+        pass1.textProperty().addListener((o, a, b) -> {
+            int score = (b.length() >= 6 ? 1 : 0) + (b.length() >= 10 ? 1 : 0)
+                    + (b.matches(".*\\d.*") && b.matches(".*[A-Za-z].*") ? 1 : 0) + (b.matches(".*[^A-Za-z0-9].*") ? 1 : 0);
+            strength.setText(b.isEmpty() ? "" : new String[]{"Too short", "Okay", "Good", "Strong", "Very strong"}[score]);
+        });
+        Button next3 = resetButton("Save new password", "reset-save");
+        VBox step3 = new VBox(12, pass1, pass2, strength, next3);
+
+        Runnable newCode = () -> {
+            code[0] = String.format("%06d", new java.util.Random().nextInt(1_000_000));
+            codeTime[0] = System.currentTimeMillis();
+            tries[0] = 0;
+            codeShown.setText(code[0].substring(0, 3) + " " + code[0].substring(3));
+            codeField.clear();
+        };
+
+        java.util.function.IntConsumer go = step -> {
+            for (int i = 0; i < 3; i++) {
+                dots[i].getStyleClass().remove("on");
+                if (i <= step) dots[i].getStyleClass().add("on");
+            }
+            error.setText("");
+            Node view = step == 0 ? step1 : step == 1 ? step2 : step3;
+            body.getChildren().setAll(view);
+            view.setOpacity(0);
+            view.setTranslateX(24);
+            FadeTransition f = new FadeTransition(Duration.millis(220), view);
+            f.setToValue(1);
+            TranslateTransition t = new TranslateTransition(Duration.millis(260), view);
+            t.setToX(0);
+            t.setInterpolator(Interpolator.SPLINE(0.2, 0.8, 0.2, 1));
+            new ParallelTransition(f, t).play();
+            switch (step) {
+                case 0 -> { title.setText("Forgot your password?"); sub.setText("Enter your username and we'll send you a code to reset it."); user.requestFocus(); }
+                case 1 -> { title.setText("Check your code"); sub.setText("Enter the 6-digit code for @" + who[0] + "."); codeField.requestFocus(); }
+                default -> { title.setText("Choose a new password"); sub.setText("For @" + who[0] + ". You'll use it the next time you sign in."); pass1.requestFocus(); }
+            }
+        };
+
+        next1.setOnAction(e -> {
+            String u = user.getText().trim().toLowerCase();
+            if (u.isEmpty()) { error.setText("Please enter your username."); return; }
+            if (roleOf(u) == null) { error.setText("We couldn't find an account with that username."); return; }
+            who[0] = u;
+            newCode.run();
+            go.accept(1);
+        });
+        user.setOnAction(e -> next1.fire());
+        resend.setOnAction(e -> { newCode.run(); error.setText(""); });
+        back2.setOnAction(e -> go.accept(0));
+        next2.setOnAction(e -> {
+            if (System.currentTimeMillis() - codeTime[0] > 10 * 60 * 1000) {
+                error.setText("That code has expired. Tap \u201cSend a new code\u201d.");
+                return;
+            }
+            if (!codeField.getText().equals(code[0])) {
+                tries[0]++;
+                if (tries[0] >= 3) {
+                    newCode.run();
+                    error.setText("Too many wrong tries, so we made a new code. Use the new one.");
+                } else {
+                    error.setText("That code isn't right. " + (3 - tries[0]) + (3 - tries[0] == 1 ? " try" : " tries") + " left.");
+                }
+                return;
+            }
+            go.accept(2);
+        });
+        codeField.setOnAction(e -> next2.fire());
+        next3.setOnAction(e -> {
+            String a = pass1.getText(), b = pass2.getText();
+            if (a.length() < 6) { error.setText("The password must be at least 6 characters."); return; }
+            if (!a.equals(b)) { error.setText("The two passwords don't match."); return; }
+            if (a.equals(currentPassword(who[0]))) { error.setText("Pick a password you haven't used for this account."); return; }
+            PASSWORD_RESETS.put(who[0], a);
+            StaffData.logActivity("@" + who[0], "Reset their password with \u201cForgot password?\u201d");
+            DataStore.save();
+            usernameField.setText(who[0]);
+            passwordField.clear();
+            dialog.setResult(ButtonType.OK);
+            dialog.close();
+            Ui.message(this, "Your password is changed. Sign in with your new password.");
+            passwordField.requestFocus();
+        });
+        pass2.setOnAction(e -> next3.fire());
+
+        go.accept(0);
+        dialog.showAndWait();
+    }
+
+    private static Button resetButton(String text, String id) {
+        Button b = new Button(text);
+        b.setId(id);
+        b.getStyleClass().add("reset-primary");
+        b.setMaxWidth(Double.MAX_VALUE);
+        b.setDefaultButton(true);
+        return b;
+    }
+
     private static Preferences prefs() {
         return Preferences.userRoot().node("hotel-management-system");
     }
@@ -296,6 +535,11 @@ public class LoginPanel extends StackPane {
         String user = username == null ? "" : username.trim().toLowerCase();
         String pass = password == null ? "" : password;
         if (StaffData.loginRemoved(user)) return null;   // the admin removed this account
+        String reset = PASSWORD_RESETS.get(user);
+        if (reset != null) {
+            Role role = roleOf(user);
+            return role != null && reset.equals(pass) ? role : null;
+        }
         String created = CUSTOMER_ACCOUNTS.get(user);
         if (created != null) return created.equals(pass) ? Role.CUSTOMER : null;
         StaffData.Account account = StaffData.CREATED.get(user);
@@ -335,6 +579,7 @@ public class LoginPanel extends StackPane {
                 continue;
             }
             CUSTOMER_ACCOUNTS.put(u, pass.getText());
+            PASSWORD_RESETS.remove(u);   // a new account never takes an old reset password
             usernameField.setText(u);
             passwordField.clear();
             Ui.message(this, "Account created. Welcome, " + name.getText().trim() + "!\nSign in with your new username and password.");

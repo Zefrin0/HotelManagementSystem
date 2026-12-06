@@ -49,7 +49,7 @@ public final class Toast {
         toast.getStyleClass().add("toast");
         toast.setAlignment(Pos.CENTER_LEFT);
         toast.setMaxSize(StackPane.USE_PREF_SIZE, StackPane.USE_PREF_SIZE);
-        toast.setMouseTransparent(false);
+        toast.setMouseTransparent(true);   // never blocks the tabs or buttons under it
         toast.setId("toast");
         StackPane.setAlignment(toast, Pos.TOP_CENTER);
         StackPane.setMargin(toast, new Insets(64, 0, 0, 0));
@@ -82,7 +82,6 @@ public final class Toast {
         out.setOnFinished(e -> root.getChildren().remove(toast));
         PauseTransition stay = new PauseTransition(Duration.seconds(problem ? 4.0 : 2.8));
         stay.setOnFinished(e -> out.play());
-        toast.setOnMouseClicked(e -> { stay.stop(); out.play(); });   // click to dismiss early
 
         in.play();
         pop.play();

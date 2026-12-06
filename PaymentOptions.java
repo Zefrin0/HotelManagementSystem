@@ -13,7 +13,6 @@ import java.time.LocalDateTime;
 import java.time.YearMonth;
 import java.time.format.DateTimeFormatter;
 import java.util.Locale;
-import java.util.Random;
 
 /**
  * "Pay now" box on the receipt. Shown only after the front desk has approved the booking.
@@ -148,7 +147,8 @@ public final class PaymentOptions {
     }
 
     private static Node qrPanel(HotelData.Reservation r, double balance, Runnable onChange) {
-        Canvas qr = demoQr(r.id, 168);
+        Canvas qr = thankYouQr(168);
+        qr.setId("qr-code");
         StackPane qrBox = new StackPane(qr);
         qrBox.getStyleClass().add("qr-box");
         qrBox.setMaxSize(188, 188);
@@ -157,7 +157,7 @@ public final class PaymentOptions {
         how.getStyleClass().add("receipt-muted");
         how.setWrapText(true);
         how.setMinHeight(Region.USE_PREF_SIZE);
-        Label note = new Label("Sample code for the demo — it won't charge anything.");
+        Label note = new Label("Demo code: scanning it just says \"Paid\". It won't charge anything.");
         note.getStyleClass().add("receipt-muted");
         Button paid = new Button("I've paid");
         paid.getStyleClass().add("pill-primary-small");
@@ -264,29 +264,25 @@ public final class PaymentOptions {
         return !ym.isBefore(YearMonth.now());
     }
 
-    /** A QR-style picture for the demo (not a real, scannable payment code). */
-    private static Canvas demoQr(int seed, double size) {
-        int n = 25;
-        double cell = size / n;
-        Canvas canvas = new Canvas(size, size);
+    /** What a phone shows when it scans the QR code. Change this text to show something else. */
+    static final String QR_TEXT = "Paid";
+
+    /** A real, scannable QR code for QR_TEXT (black on white, with the quiet border scanners need). */
+    private static Canvas thankYouQr(double size) {
+        QrCode code = QrCode.encode(QR_TEXT);
+        int border = 3;
+        int cells = code.size + border * 2;
+        double cell = Math.floor(size / cells);   // whole pixels keep the squares sharp
+        double side = cell * cells;
+        Canvas canvas = new Canvas(side, side);
         GraphicsContext g = canvas.getGraphicsContext2D();
         g.setFill(Color.WHITE);
-        g.fillRect(0, 0, size, size);
-        Random random = new Random(seed * 7919L);
-        g.setFill(Color.web("#111111"));
-        for (int y = 0; y < n; y++) {
-            for (int x = 0; x < n; x++) {
-                boolean finder = (x < 8 && y < 8) || (x >= n - 8 && y < 8) || (x < 8 && y >= n - 8);
-                if (!finder && random.nextDouble() < 0.48) g.fillRect(x * cell, y * cell, cell, cell);
+        g.fillRect(0, 0, side, side);
+        g.setFill(Color.BLACK);
+        for (int y = 0; y < code.size; y++) {
+            for (int x = 0; x < code.size; x++) {
+                if (code.get(x, y)) g.fillRect((x + border) * cell, (y + border) * cell, cell, cell);
             }
-        }
-        for (int[] corner : new int[][]{{0, 0}, {n - 7, 0}, {0, n - 7}}) {
-            double x = corner[0] * cell, y = corner[1] * cell;
-            g.fillRect(x, y, 7 * cell, 7 * cell);
-            g.setFill(Color.WHITE);
-            g.fillRect(x + cell, y + cell, 5 * cell, 5 * cell);
-            g.setFill(Color.web("#111111"));
-            g.fillRect(x + 2 * cell, y + 2 * cell, 3 * cell, 3 * cell);
         }
         return canvas;
     }

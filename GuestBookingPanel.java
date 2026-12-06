@@ -41,22 +41,137 @@ public class GuestBookingPanel extends VBox {
     private final TextArea requestsText = new TextArea();
     private final FlowPane requestChips = new FlowPane(6, 6);
     private String typeFilter = "All";
+    /** The room the guest picked (on Rooms or here). Kept while dates change, and saved for next time. */
+    private int chosenRoom = 0;
+    private Node step2Node;
+    private final java.util.List<FlowPane> filterRows = new java.util.ArrayList<>();
+    private boolean settingDates;
     private String buildingFilter = "Any building";
     private final Node formView;
 
     /** Pre-fill dates and room when a guest picks a room on the home page. */
     public void prefill(LocalDate in, LocalDate out, int roomNumber) {
         showForm();
-        if (in == null || out == null || !out.isAfter(in) || in.isBefore(LocalDate.now())) {
-            main.sideNote(roomNumber > 0
-                    ? "Pick your dates first, then Room " + roomNumber + " will be waiting in step 2."
-                    : "Let's start with your dates!");
-            return;
+        if (roomNumber > 0) chosenRoom = roomNumber;
+        boolean datesOk = in != null && out != null && out.isAfter(in) && !in.isBefore(LocalDate.now());
+        if (datesOk) setDates(in, out);
+        datesChanged();
+        saveDraft();
+        if (roomNumber > 0 && room.getValue() != null && room.getValue().number == roomNumber) {
+            lightUpChips(room.getValue());
+            main.sideNote("Room " + roomNumber + " is added to step 2." + (datesOk ? "" : " Choose your dates in step 1 to book it."));
+            javafx.application.Platform.runLater(() -> javafx.application.Platform.runLater(this::scrollToRoom));
+        } else if (roomNumber <= 0 && !datesOk) {
+            main.sideNote("Let's start with your dates!");
         }
-        arrival.setValue(in);
-        departure.setValue(out);
-        for (HotelData.Room r : room.getItems()) {
-            if (r.number == roomNumber) room.setValue(r);
+    }
+
+    /** Select the type and building chips of the added room (e.g. Single + Garden Wing). */
+    private void lightUpChips(HotelData.Room r) {
+        typeFilter = r.type;
+        buildingFilter = r.building();
+        for (FlowPane row : filterRows) {
+            for (Node n : row.getChildren()) {
+                if (!(n instanceof ToggleButton chip)) continue;
+                boolean match = chip.getText().equals(r.type) || chip.getText().equals(r.building());
+                chip.setSelected(match);
+            }
+        }
+        rebuildTiles();
+    }
+
+    /** Scroll so step 2 is in view, and give the chosen tile a little pulse. */
+    private void scrollToRoom() {
+        if (step2Node == null) return;
+        Node p = step2Node.getParent();
+        while (p != null && !(p instanceof ScrollPane)) p = p.getParent();
+        if (p instanceof ScrollPane scroll && scroll.getContent() != null) {
+            double contentH = scroll.getContent().getBoundsInLocal().getHeight();
+            double viewH = scroll.getViewportBounds().getHeight();
+            javafx.geometry.Bounds b = scroll.getContent().sceneToLocal(step2Node.localToScene(step2Node.getBoundsInLocal()));
+            if (contentH > viewH && b != null) {
+                double target = Math.max(0, Math.min(1, (b.getMinY() - 20) / (contentH - viewH)));
+                Timeline glide = new Timeline(new KeyFrame(Duration.millis(450),
+                        new KeyValue(scroll.vvalueProperty(), target, Interpolator.EASE_BOTH)));
+                glide.play();
+            }
+        }
+        for (Node n : roomTiles.getChildren()) {
+            if (n.getStyleClass().contains("selected")) {
+                ScaleTransition pulse = new ScaleTransition(Duration.millis(220), n);
+                pulse.setFromX(1);
+                pulse.setFromY(1);
+                pulse.setToX(1.04);
+                pulse.setToY(1.04);
+                pulse.setAutoReverse(true);
+                pulse.setCycleCount(2);
+                pulse.setDelay(Duration.millis(350));
+                pulse.play();
+            }
+        }
+    }
+
+    /** Set both dates at once (used by the Rooms page so both pages show the same dates). */
+    public void setDates(LocalDate in, LocalDate out) {
+        if (java.util.Objects.equals(in, arrival.getValue()) && java.util.Objects.equals(out, departure.getValue())) return;
+        settingDates = true;
+        try {
+            arrival.setValue(in);
+            departure.setValue(out);
+        } finally {
+            settingDates = false;
+        }
+        datesChanged();
+    }
+
+    /** The saved room choice (0 = none). */
+    public int chosenRoom() {
+        return chosenRoom;
+    }
+
+    // ---------- Saved choice (dates + room), kept per account until the booking is sent ----------
+
+    private java.util.prefs.Preferences draftNode() {
+        if (Boolean.getBoolean("hotel.noPersist")) return null;
+        String user = main.getSignedInUser();
+        if (user == null || user.isBlank()) return null;
+        return java.util.prefs.Preferences.userRoot().node("hotel-management-system").node("draft").node(user);
+    }
+
+    private void saveDraft() {
+        java.util.prefs.Preferences node = draftNode();
+        if (node == null) return;
+        node.put("in", arrival.getValue() == null ? "" : arrival.getValue().toString());
+        node.put("out", departure.getValue() == null ? "" : departure.getValue().toString());
+        node.putInt("room", chosenRoom);
+    }
+
+    private void clearDraft() {
+        java.util.prefs.Preferences node = draftNode();
+        if (node == null) return;
+        try {
+            node.clear();
+        } catch (java.util.prefs.BackingStoreException ignored) {
+            // nothing saved, nothing to clear
+        }
+    }
+
+    /** Bring back the dates and room the guest picked last time (called after sign-in). */
+    public void restoreDraft() {
+        java.util.prefs.Preferences node = draftNode();
+        if (node == null) return;
+        chosenRoom = node.getInt("room", 0);
+        try {
+            LocalDate in = node.get("in", "").isEmpty() ? null : LocalDate.parse(node.get("in", ""));
+            LocalDate out = node.get("out", "").isEmpty() ? null : LocalDate.parse(node.get("out", ""));
+            if (in != null && in.isBefore(LocalDate.now())) {   // old dates: keep only the room
+                in = null;
+                out = null;
+            }
+            setDates(in, out);
+            main.shareDates(this, in, out);
+        } catch (Exception ignored) {
+            datesChanged();
         }
     }
 
@@ -139,8 +254,11 @@ public class GuestBookingPanel extends VBox {
         roomCount.setId("room-count");
         roomTiles.setId("room-tiles");
         roomTiles.setPrefWrapLength(560);
+        filterRows.add(typeChips);
+        filterRows.add(buildingChips);
         VBox picker = new VBox(10, typeChips, buildingChips, roomCount, roomTiles, room);
         Node step2 = step("2", "Choose your room", picker);
+        step2Node = step2;
 
         // ---------- Step 3: details ----------
         name.setId("booking-name");
@@ -234,6 +352,10 @@ public class GuestBookingPanel extends VBox {
         arrival.valueProperty().addListener((obs, o, n) -> datesChanged());
         departure.valueProperty().addListener((obs, o, n) -> datesChanged());
         room.valueProperty().addListener((obs, o, n) -> {
+            if (n != null && n.number != chosenRoom) {
+                chosenRoom = n.number;
+                saveDraft();
+            }
             refreshSummary();
             highlightTiles();
             main.previewBooking(n, arrival.getValue(), departure.getValue());
@@ -267,12 +389,17 @@ public class GuestBookingPanel extends VBox {
     }
 
     private void datesChanged() {
+        if (settingDates) return;   // both dates are being set; run once after
+        main.shareDates(this, arrival.getValue(), departure.getValue());
+        saveDraft();
         HotelData.Room keep = room.getValue();
+        int wanted = keep != null ? keep.number : chosenRoom;
         room.getItems().clear();
         room.setValue(null);
         LocalDate in = arrival.getValue(), out = departure.getValue();
         if (in == null || out == null || !out.isAfter(in)) {
             room.setButtonCell(buttonCell("Choose your dates first"));
+            if (wanted > 0) room.setValue(HotelData.findRoom(wanted));   // added from the Rooms page
             refreshSummary();
             rebuildTiles();
             main.previewBooking(null, in, out);
@@ -282,11 +409,17 @@ public class GuestBookingPanel extends VBox {
         room.getItems().setAll(HotelData.getAvailableRooms(in, out));
         room.setButtonCell(buttonCell(room.getItems().isEmpty()
                 ? "No rooms available for those dates" : "Select a room"));
-        if (keep != null) {
-            for (HotelData.Room r : room.getItems()) if (r.number == keep.number) room.setValue(r);
+        if (wanted > 0) {
+            for (HotelData.Room r : room.getItems()) if (r.number == wanted) room.setValue(r);
+            if (room.getValue() != null) showChosenTile(room.getValue());
         }
         rebuildTiles();
-        if (room.getValue() == null) {
+        if (wanted > 0 && room.getValue() == null) {
+            LocalDate free = HotelData.nextFreeDate(wanted, in);
+            main.sideNote("Room " + wanted + " is booked on those dates (free from "
+                    + free.format(java.time.format.DateTimeFormatter.ofPattern("EEE, d MMM", java.util.Locale.ENGLISH))
+                    + "). It's still saved; pick other dates or another room.");
+        } else if (room.getValue() == null) {
             main.previewBooking(null, in, out);
             main.sideNote(room.getItems().isEmpty()
                     ? "Everything is taken for those dates. Try other dates."
@@ -330,6 +463,13 @@ public class GuestBookingPanel extends VBox {
         if (room.getItems().isEmpty()) {
             boolean datesReady = arrival.getValue() != null && departure.getValue() != null
                     && departure.getValue().isAfter(arrival.getValue());
+            if (!datesReady && room.getValue() != null) {
+                // A room added from the Rooms page before any dates: show it here, ready.
+                roomCount.setText("Room " + room.getValue().number + " is added. Choose your dates in step 1 to book it.");
+                roomTiles.getChildren().add(roomTile(room.getValue()));
+                highlightTiles();
+                return;
+            }
             roomCount.setText(datesReady ? "No rooms are free for those dates. Try other dates."
                     : "Choose your dates first to see the free rooms.");
             return;
@@ -361,6 +501,18 @@ public class GuestBookingPanel extends VBox {
             both.play();
         }
         highlightTiles();
+    }
+
+    /** If the filters would hide the chosen room, clear them so its tile shows as selected. */
+    private void showChosenTile(HotelData.Room r) {
+        boolean hidden = !typeFilter.equals("All") && !r.type.equals(typeFilter)
+                || !buildingFilter.equals("Any building") && !r.building().equals(buildingFilter);
+        if (!hidden) return;
+        typeFilter = "All";
+        buildingFilter = "Any building";
+        for (FlowPane row : filterRows) {
+            for (Node n : row.getChildren()) if (n instanceof ToggleButton t) t.setSelected(false);
+        }
     }
 
     private Node roomTile(HotelData.Room r) {
@@ -555,6 +707,8 @@ public class GuestBookingPanel extends VBox {
         reservation.account = main.getSignedInUser();
         reservation.approved = false;          // the front desk approves customer requests
         reservation.requests = collectRequests();
+        chosenRoom = 0;
+        clearDraft();
         DataStore.save();
         feedback.getStyleClass().setAll("success-note");
         feedback.setText("Booking request sent. Your reservation ID is " + reservation.id + ".");
@@ -623,6 +777,8 @@ public class GuestBookingPanel extends VBox {
     }
 
     private void resetForm() {
+        chosenRoom = 0;
+        clearDraft();
         name.clear();
         email.clear();
         phone.clear();

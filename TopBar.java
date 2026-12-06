@@ -8,6 +8,8 @@ import javafx.geometry.Pos;
 import javafx.scene.Group;
 import javafx.scene.Node;
 import javafx.scene.control.Button;
+import javafx.scene.control.MenuButton;
+import javafx.scene.control.MenuItem;
 import javafx.scene.control.Label;
 import javafx.scene.control.Tooltip;
 import javafx.scene.layout.*;
@@ -34,6 +36,8 @@ public class TopBar extends HBox {
     private HBox segment;
     private StackPane segmentWrap;
     private final Region indicator = new Region();
+    private Button recordsButton;   // admin and front desk
+    private Button reservationsButton;   // admin only
     private final DoubleProperty indicatorWidth = new SimpleDoubleProperty(0);
     private Timeline slide;
     private String activePage;
@@ -49,6 +53,11 @@ public class TopBar extends HBox {
     private static final String ICON_DASH = "M3,3 h8 v10 h-8 Z M13,3 h8 v6 h-8 Z M13,11 h8 v10 h-8 Z M3,15 h8 v6 h-8 Z";
     private static final String ICON_KEY = "M15,2 a6,6 0 1,1 -5.2,9 L3,17.8 V21 h3.5 v-2 h2 v-2 h2 l1.3,-1.3 A6,6 0 0,1 15,2 Z "
             + "M16,5 a2,2 0 1,0 0.01,0 Z";
+    private static final String ICON_ACCOUNT =
+            "M12,2 a5,5 0 1,1 -0.01,0 Z M3,21 c0,-4.4 4,-7.5 9,-7.5 s9,3.1 9,7.5 Z M17.5,4.5 h4 v1.6 h-4 Z M17.5,8 h4 v1.6 h-4 Z";
+    private static final String ICON_CHEVRON = "M6.4,8.6 L12,14.2 17.6,8.6 19,10 12,17 5,10 Z";
+    private static final String ICON_TEAM =
+            "M9,11 a3.5,3.5 0 1,1 0.01,0 Z M17,11 a2.8,2.8 0 1,1 0.01,0 Z M2,20 c0,-3.5 3.2,-6 7,-6 s7,2.5 7,6 Z M15.5,20 c0,-2 -0.8,-3.8 -2.1,-5.1 0.9,-0.4 2,-0.6 3.1,-0.6 3.1,0 5.5,2 5.5,5.7 Z";
     private static final String ICON_CHART = "M4,20 V10 h3 v10 Z M10.5,20 V4 h3 v16 Z M17,20 v-7 h3 v7 Z";
     private static final String ICON_CHAT =
             "M12,3 C6.5,3 2,6.9 2,11.6 c0,2.6 1.4,5 3.6,6.5 L5,22 l4.1,-2.2 c0.9,0.2 1.9,0.4 2.9,0.4 5.5,0 10,-3.9 10,-8.6 S17.5,3 12,3 Z";
@@ -115,7 +124,9 @@ public class TopBar extends HBox {
                         addTab("Reservations", "Reservations", "reservations", ICON_BOOK),
                         addTab("Check-in / out", "Reception", "reception", ICON_KEY));
             } else {
-                segment.getChildren().add(addTab("Reports", "Reports", "reports", ICON_CHART));
+                segment.getChildren().addAll(addTab("Reports", "Reports", "reports", ICON_CHART),
+                        addTab("Team", "Team", "team", ICON_TEAM),
+                        addTab("Accounts", "Accounts", "accounts", ICON_ACCOUNT));
             }
             segment.getChildren().add(addTab("Messages", "Messages", "messages", ICON_CHAT));
         }
@@ -126,6 +137,7 @@ public class TopBar extends HBox {
         indicatorWidth.addListener((obs, o, w) -> indicator.resize(w.doubleValue(), indicator.getHeight()));
         segmentWrap = new StackPane(indicator, segment);
         if (segment.getChildren().size() >= 5) segmentWrap.getStyleClass().add("many-tabs");   // tighter tabs
+        if (segment.getChildren().size() >= 6) segmentWrap.getStyleClass().add("six-tabs");    // admin: tighter still
         segmentWrap.getStyleClass().add("nav-segment");
         segmentWrap.setMaxSize(USE_PREF_SIZE, USE_PREF_SIZE);
         segmentWrap.setMinWidth(USE_PREF_SIZE);
@@ -184,7 +196,40 @@ public class TopBar extends HBox {
             StaffData.Staff person = StaffData.forAccount(main.getSignedInUser());
             Tooltip.install(brand, new Tooltip("Signed in as " + (person != null
                     ? person.name() + " (" + person.job() + ")" : main.getRole().label)));
-            rightSide = new HBox(8, themeButton, back);
+            if (main.getRole() == Role.ADMIN || main.getRole() == Role.RECEPTIONIST) {
+                // Records sits right of the light/dark button and opens its own page.
+                recordsButton = new Button("Records");
+                recordsButton.setId("nav-records");
+                recordsButton.getStyleClass().add("records-top");
+                recordsButton.setGraphic(barIcon(ICON_CHART, "records-top-icon", 0.55));
+                recordsButton.setGraphicTextGap(6);
+                recordsButton.setMinWidth(Region.USE_PREF_SIZE);
+                recordsButton.setOnAction(e -> main.showPage("Records"));
+                hoverGrow(recordsButton, 1.04);
+                recordsButton.setVisible(false);
+                recordsButton.setManaged(false);
+                if (main.getRole() == Role.ADMIN) {
+                    // Admin: one small menu (like a "more" menu) instead of two big buttons.
+                    MenuButton more = new MenuButton();
+                    more.setId("nav-more");
+                    more.getStyleClass().add("top-more");
+                    more.setGraphic(barIcon(ICON_CHEVRON, "top-more-icon", 0.7));
+                    more.setTooltip(new Tooltip("Reservations and Records"));
+                    MenuItem reservations = new MenuItem("Reservations", barIcon(ICON_BOOK, "menu-icon", 0.6));
+                    reservations.setId("nav-admin-reservations");
+                    reservations.setOnAction(e -> main.showPage("Reservations"));
+                    MenuItem records = new MenuItem("Records", barIcon(ICON_CHART, "menu-icon", 0.6));
+                    records.setId("nav-admin-records");
+                    records.setOnAction(e -> main.showPage("Records"));
+                    more.getItems().addAll(reservations, records);
+                    recordsButton = null;
+                    rightSide = new HBox(8, themeButton, more, back);
+                } else {
+                    rightSide = new HBox(8, themeButton, recordsButton, back);
+                }
+            } else {
+                rightSide = new HBox(8, themeButton, back);
+            }
         }
         rightSide.setAlignment(Pos.CENTER_RIGHT);
         for (Node n : new Node[]{themeButton, book, back}) hoverGrow(n, 1.04);
@@ -244,6 +289,21 @@ public class TopBar extends HBox {
 
     public void setActive(String page) {
         activePage = page;
+        if (recordsButton != null) {
+            recordsButton.getStyleClass().remove("active");
+            if ("Records".equals(page)) recordsButton.getStyleClass().add("active");
+            // Front desk: on Reservations and Records.
+            boolean show = "Reservations".equals(page) || "Records".equals(page);
+            recordsButton.setVisible(show);
+            recordsButton.setManaged(show);
+            if (reservationsButton != null) {
+                reservationsButton.getStyleClass().remove("active");
+                if ("Reservations".equals(page)) reservationsButton.getStyleClass().add("active");
+                reservationsButton.setVisible(show);
+                reservationsButton.setManaged(show);
+            }
+            Platform.runLater(this::balanceSides);
+        }
         tabs.forEach((name, button) -> {
             button.getStyleClass().remove("active");
             if (name.equals(page)) button.getStyleClass().add("active");

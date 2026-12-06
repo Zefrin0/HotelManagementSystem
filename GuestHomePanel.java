@@ -166,8 +166,8 @@ public class GuestHomePanel extends VBox {
         departure.setPromptText("Add date");
         departure.setId("browse-departure");
         departure.setPrefWidth(170);
-        arrival.valueProperty().addListener((obs, o, n) -> refreshData());
-        departure.valueProperty().addListener((obs, o, n) -> refreshData());
+        arrival.valueProperty().addListener((obs, o, n) -> datesEdited());
+        departure.valueProperty().addListener((obs, o, n) -> datesEdited());
         Button search = Ui.button("Check availability", "browse-search", false, this::refreshData);
         search.getStyleClass().add("pill-primary");
 
@@ -491,7 +491,46 @@ public class GuestHomePanel extends VBox {
         return result;
     }
 
+    private boolean settingDates;
+
+    /** Dates typed here also go to Book a Room. */
+    private void datesEdited() {
+        if (settingDates) return;
+        refreshData();
+        main.shareDates(this, arrival.getValue(), departure.getValue());
+    }
+
+    /** Set both dates at once (from Book a Room). */
+    public void setDates(LocalDate in, LocalDate out) {
+        if (java.util.Objects.equals(in, arrival.getValue()) && java.util.Objects.equals(out, departure.getValue())) return;
+        settingDates = true;
+        try {
+            arrival.setValue(in);
+            departure.setValue(out);
+        } finally {
+            settingDates = false;
+        }
+        if (getScene() != null) refreshData();   // hidden: it refreshes when you open Rooms
+    }
+
+    /** What the room cards depend on; when it hasn't changed, the cards aren't rebuilt. */
+    private String lastView = "";
+
+    private String viewSignature() {
+        StringBuilder sb = new StringBuilder();
+        sb.append(arrival.getValue()).append('|').append(departure.getValue()).append('|').append(type.getValue())
+                .append('|').append(LocalDate.now()).append('|');
+        for (HotelData.Room r : HotelData.rooms) sb.append(r.number).append(r.status).append(r.rate).append(',');
+        for (HotelData.Reservation r : HotelData.reservations) {
+            sb.append(r.id).append(r.status).append(r.roomNumber).append(r.checkIn).append(r.checkOut).append(';');
+        }
+        return sb.toString();
+    }
+
     public void refreshData() {
+        String sig = viewSignature();
+        if (sig.equals(lastView) && !cards.getChildren().isEmpty()) return;   // nothing changed: keep the cards
+        lastView = sig;
         syncTypes();
         refreshTypeTiles();
         LocalDate checkIn = arrival.getValue();
@@ -599,12 +638,36 @@ public class GuestHomePanel extends VBox {
         Button book = new Button("Book");
         book.getStyleClass().add("pill-primary-small");
         book.setId("book-room-" + r.number);
-        book.setDisable(!r.status.equals("Available"));
-        book.setOnAction(e -> main.bookRoom(arrival.getValue(), departure.getValue(), r.number));
+        boolean closed = r.status.equalsIgnoreCase("Maintenance") || r.status.equalsIgnoreCase("Unavailable");
+        boolean bookedNow = !closed && !r.status.equals("Available");
+        Label freeFrom = null;
+        if (closed) {
+            book.setDisable(true);
+            book.setOnAction(e -> { });
+        } else if (bookedNow) {
+            // Reserved or occupied now: it can still be booked in advance, from the first free night.
+            LocalDate free = HotelData.nextFreeDate(r.number, LocalDate.now());
+            java.time.format.DateTimeFormatter shortDay = java.time.format.DateTimeFormatter.ofPattern("EEE, d MMM", java.util.Locale.ENGLISH);
+            book.setText("Book from " + free.format(java.time.format.DateTimeFormatter.ofPattern("d MMM", java.util.Locale.ENGLISH)));
+            book.getStyleClass().add("book-later");
+            book.setTooltip(new javafx.scene.control.Tooltip("Booked until " + free.format(shortDay) + ". Book your stay from that day."));
+            freeFrom = new Label("Booked until " + free.format(shortDay) + "  \u00b7  free from then");
+            freeFrom.getStyleClass().add("room-free-from");
+            freeFrom.setId("room-free-from-" + r.number);
+            book.setOnAction(e -> {
+                LocalDate in = arrival.getValue() != null && !arrival.getValue().isBefore(free) ? arrival.getValue() : free;
+                long stay = arrival.getValue() != null && departure.getValue() != null && departure.getValue().isAfter(arrival.getValue())
+                        ? ChronoUnit.DAYS.between(arrival.getValue(), departure.getValue()) : 1;
+                main.bookRoom(in, in.plusDays(stay), r.number);
+            });
+        } else {
+            book.setOnAction(e -> main.bookRoom(arrival.getValue(), departure.getValue(), r.number));
+        }
         HBox footer = new HBox(priceBox, grow, book);
         footer.setAlignment(Pos.CENTER_LEFT);
 
         VBox body = new VBox(6, kind, name, where, detail, perkRow, footer);
+        if (freeFrom != null) body.getChildren().add(3, freeFrom);
         VBox.setMargin(perkRow, new Insets(8, 0, 0, 0));
         VBox.setMargin(footer, new Insets(10, 0, 0, 0));
         body.setPadding(new Insets(16, 8, 8, 8));
@@ -715,29 +778,44 @@ public class GuestHomePanel extends VBox {
     /** Gentle grow on hover. */
     private static void addHoverLift(Node n, double scale) {
         if (n == null) return;
-        ScaleTransition lift = new ScaleTransition(Duration.millis(220), n);
+        ScaleTransition lift = new ScaleTransition(Duration.millis(180), n);
         lift.setInterpolator(Interpolator.EASE_OUT);
+        lift.setOnFinished(e -> n.setCacheHint(javafx.scene.CacheHint.QUALITY));
+        n.setCache(true);   // draw it once as a picture, so scaling it is cheap
         n.addEventHandler(javafx.scene.input.MouseEvent.MOUSE_ENTERED, e -> {
+            n.setCacheHint(javafx.scene.CacheHint.SPEED);
             lift.stop(); lift.setToX(scale); lift.setToY(scale); lift.playFromStart();
         });
         n.addEventHandler(javafx.scene.input.MouseEvent.MOUSE_EXITED, e -> {
+            n.setCacheHint(javafx.scene.CacheHint.SPEED);
             lift.stop(); lift.setToX(1); lift.setToY(1); lift.playFromStart();
         });
     }
 
-    /** A soft light that follows the mouse across a tile. */
+    /** A soft light that follows the mouse across a tile (moved, not restyled, so it stays smooth). */
     private static void addGlow(Pane tile) {
-        Region glow = new Region();
-        glow.getStyleClass().add("tile-glow");
-        glow.setMouseTransparent(true);
-        glow.setManaged(false);
-        glow.setOpacity(0);
-        tile.getChildren().add(glow);
-        tile.layoutBoundsProperty().addListener((obs, o, b) -> glow.resizeRelocate(0, 0, b.getWidth(), b.getHeight()));
-        FadeTransition fade = new FadeTransition(Duration.millis(250), glow);
-        tile.addEventHandler(javafx.scene.input.MouseEvent.MOUSE_MOVED, e -> glow.setStyle(
-                "-fx-background-color: radial-gradient(center " + Math.round(e.getX()) + "px "
-                        + Math.round(e.getY()) + "px, radius 220px, -glow-color, transparent);"));
+        Region dot = new Region();
+        dot.getStyleClass().add("tile-glow-dot");
+        dot.setMouseTransparent(true);
+        dot.setManaged(false);
+        dot.resize(440, 440);
+        Pane layer = new Pane(dot);
+        layer.getStyleClass().add("tile-glow");
+        layer.setMouseTransparent(true);
+        layer.setManaged(false);
+        layer.setOpacity(0);
+        Rectangle clip = new Rectangle();
+        clip.setArcWidth(40);
+        clip.setArcHeight(40);
+        layer.setClip(clip);
+        tile.getChildren().add(layer);
+        tile.layoutBoundsProperty().addListener((obs, o, b) -> {
+            layer.resizeRelocate(0, 0, b.getWidth(), b.getHeight());
+            clip.setWidth(b.getWidth());
+            clip.setHeight(b.getHeight());
+        });
+        FadeTransition fade = new FadeTransition(Duration.millis(220), layer);
+        tile.addEventHandler(javafx.scene.input.MouseEvent.MOUSE_MOVED, e -> dot.relocate(e.getX() - 220, e.getY() - 220));
         tile.addEventHandler(javafx.scene.input.MouseEvent.MOUSE_ENTERED, e -> {
             fade.stop(); fade.setToValue(1); fade.playFromStart();
         });

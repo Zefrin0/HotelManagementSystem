@@ -28,10 +28,14 @@ public final class DataStore {
         ArrayList<HotelData.Reservation> reservations;
         int nextReservationId;
         HashMap<String, String> customerAccounts;
+        HashMap<String, String> passwordResets;   // new passwords from "Forgot password?"
         HashMap<String, String> staffStatus;   // statuses the admin set by hand
         ArrayList<StaffData.Absence> absences;
         LinkedHashMap<String, ArrayList<MessageStore.Message>> messages;
         HashMap<String, HashMap<String, Integer>> readMarks;
+        LinkedHashMap<String, MessageStore.CustomGroup> customGroups;   // group chats people made
+        LinkedHashMap<String, MessageStore.DeletedGroup> deletedGroups; // deleted groups (history for the admin)
+        LinkedHashMap<String, MessageStore.GuestArchive> guestHistory;  // ended customer chats (history for the admin)
         String announcement, announcementBy, announcementAt;
         LinkedHashMap<String, StaffData.Account> staffAccounts;   // accounts the admin created
         ArrayList<String> activity;                               // permanent activity record
@@ -51,10 +55,14 @@ public final class DataStore {
         s.reservations = new ArrayList<>(HotelData.reservations);
         s.nextReservationId = HotelData.nextReservationId;
         s.customerAccounts = new HashMap<>(LoginPanel.customerAccounts());
+        s.passwordResets = new HashMap<>(LoginPanel.passwordResets());
         s.staffStatus = new HashMap<>(StaffData.OVERRIDES);
         s.absences = new ArrayList<>(StaffData.ABSENCES);
         s.messages = new LinkedHashMap<>();
         MessageStore.CONVERSATIONS.forEach((k, v) -> s.messages.put(k, new ArrayList<>(v)));
+        s.customGroups = new LinkedHashMap<>(MessageStore.CUSTOM_GROUPS);
+        s.deletedGroups = new LinkedHashMap<>(MessageStore.DELETED_GROUPS);
+        s.guestHistory = new LinkedHashMap<>(MessageStore.GUEST_HISTORY);
         s.readMarks = new HashMap<>();
         MessageStore.READ.forEach((k, v) -> s.readMarks.put(k, new HashMap<>(v)));
         s.announcement = StaffData.announcement;
@@ -105,6 +113,18 @@ public final class DataStore {
                 // Saved chats replace the samples; new sample chats (e.g. new department groups) stay.
                 s.messages.forEach((k, v) -> MessageStore.CONVERSATIONS.put(k, new ArrayList<>(v)));
             }
+            if (s.guestHistory != null) {
+                MessageStore.GUEST_HISTORY.clear();
+                MessageStore.GUEST_HISTORY.putAll(s.guestHistory);
+            }
+            if (s.deletedGroups != null) {
+                MessageStore.DELETED_GROUPS.clear();
+                MessageStore.DELETED_GROUPS.putAll(s.deletedGroups);
+            }
+            if (s.customGroups != null) {
+                MessageStore.CUSTOM_GROUPS.clear();
+                MessageStore.CUSTOM_GROUPS.putAll(s.customGroups);
+            }
             if (s.readMarks != null) {
                 MessageStore.READ.clear();
                 s.readMarks.forEach((k, v) -> MessageStore.READ.put(k, new HashMap<>(v)));
@@ -131,6 +151,10 @@ public final class DataStore {
                 StaffData.DELETED.addAll(s.deleted);
             }
             StaffData.applyRemoved();
+            if (s.passwordResets != null) {
+                LoginPanel.passwordResets().clear();
+                LoginPanel.passwordResets().putAll(s.passwordResets);
+            }
             if (s.customerAccounts != null) {
                 Map<String, String> accounts = LoginPanel.customerAccounts();
                 accounts.clear();

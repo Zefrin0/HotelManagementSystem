@@ -21,7 +21,7 @@ public final class SmoothScroll {
 
     /** How far one wheel step moves, compared with normal scrolling. */
     private static final double SPEED = 1.7;
-    private static final Duration GLIDE = Duration.millis(450);
+    private static final Duration GLIDE = Duration.millis(280);
 
     public static void apply(ScrollPane scroll) {
         double[] target = {scroll.getVvalue()};

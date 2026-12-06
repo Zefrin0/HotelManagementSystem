@@ -1,8 +1,11 @@
 import javafx.animation.FadeTransition;
 import javafx.animation.Interpolator;
 import javafx.animation.ParallelTransition;
+import javafx.animation.PauseTransition;
+import javafx.animation.ScaleTransition;
 import javafx.animation.TranslateTransition;
 import javafx.application.Application;
+import javafx.application.Platform;
 import javafx.scene.Node;
 import javafx.scene.image.ImageView;
 import javafx.scene.image.WritableImage;
@@ -27,6 +30,8 @@ public class Main extends Application {
     private TopBar topBar;
     private SidePanel sidePanel;
     private final Map<String, Parent> pages = new LinkedHashMap<>();
+    /** How to build each page. Pages are built when first opened (or quietly after sign-in), not all at once. */
+    private final Map<String, java.util.function.Supplier<Parent>> factories = new LinkedHashMap<>();
     private StackPane root;
     private ChatWidget chat;
     private RoomDetailsDrawer drawer;
@@ -35,6 +40,11 @@ public class Main extends Application {
     @Override
     public void start(Stage stage) {
         this.stage = stage;
+        // If something goes wrong in a button or page, keep the app usable and say what happened.
+        Thread.currentThread().setUncaughtExceptionHandler((thread, error) -> {
+            error.printStackTrace();
+            reportError(error);
+        });
         DataStore.load();   // bring back bookings, rooms and accounts from last time
         HotelData.ensureSampleHistory();   // past stays so the admin's yearly reports have data
         stage.setTitle("Hotel Management System");
@@ -135,34 +145,130 @@ public class Main extends Application {
         role = null;
         root = null;
         pages.clear();
-        Scene scene = new Scene(new LoginPanel(this), 1180, 760);
-        Ui.applyStyles(scene);
-        stage.setScene(scene);
-        stage.centerOnScreen();
+        factories.clear();
+        swapRoot(new LoginPanel(this));
+    }
+
+    /**
+     * Show a new screen in the same window with a slow, smooth transition:
+     * the old screen gently zooms and fades away while the new one rises into place.
+     * The old screen's picture covers the new one for a moment first, so the new screen can
+     * finish its first (heavy) layout without any stutter showing.
+     */
+    private boolean transitioning;
+
+    private void swapRoot(Parent next) {
+        Scene scene = stage.getScene();
+        if (scene == null) {
+            scene = new Scene(next, 1180, 760);
+            Ui.applyStyles(scene);
+            stage.setScene(scene);
+            stage.centerOnScreen();
+            return;
+        }
+        ImageView before = null;
+        Parent old = scene.getRoot();
+        if (old != null && scene.getWidth() > 0 && scene.getHeight() > 0 && next instanceof StackPane) {
+            try {
+                before = new ImageView(old.snapshot(null, null));
+            } catch (Exception ignored) {
+                before = null;   // no picture: just switch
+            }
+        }
+        scene.setRoot(next);
+        if (before == null || !(next instanceof StackPane pane) || pane.getChildren().isEmpty()) return;
+
+        ImageView shot = before;
+        shot.setManaged(false);
+        shot.setMouseTransparent(true);
+        // Only the picture of the old screen moves: it gently zooms and dissolves, revealing the new
+        // screen underneath. The new screen itself is never scaled or re-drawn into a buffer, so its own
+        // animations (room cards, lobby) don't slow the transition down.
+        pane.getChildren().add(shot);
+        shot.setCache(true);
+        shot.setCacheHint(javafx.scene.CacheHint.SPEED);
+        transitioning = true;
+
+        Interpolator soft = Interpolator.SPLINE(0.4, 0.0, 0.2, 1.0);
+        FadeTransition outFade = new FadeTransition(Duration.millis(750), shot);
+        outFade.setToValue(0);
+        outFade.setInterpolator(soft);
+        ScaleTransition outZoom = new ScaleTransition(Duration.millis(900), shot);
+        outZoom.setToX(1.05);
+        outZoom.setToY(1.05);
+        outZoom.setInterpolator(soft);
+        ParallelTransition all = new ParallelTransition(outFade, outZoom);
+        all.setOnFinished(e -> {
+            pane.getChildren().remove(shot);
+            transitioning = false;
+        });
+        // Wait two frames so the new screen is laid out under the picture, then animate.
+        PauseTransition settle = new PauseTransition(Duration.millis(120));
+        settle.setOnFinished(e -> all.play());
+        settle.play();
+    }
+
+    /** The page with this name, built the first time it's needed. */
+    private Parent page(String key) {
+        Parent p = pages.get(key);
+        if (p == null && factories.containsKey(key)) {
+            p = factories.get(key).get();
+            pages.put(key, p);
+            if (p instanceof GuestBookingPanel book) book.restoreDraft();   // dates/room picked last time
+        }
+        return p;
+    }
+
+    /** After the first page is on screen, build the other pages one at a time, so tabs open instantly later. */
+    private void buildRestLater() {
+        Role forRole = role;
+        java.util.List<String> keys = new java.util.ArrayList<>(factories.keySet());
+        PauseTransition wait = new PauseTransition(Duration.millis(1400));   // after the sign-in transition
+        wait.setOnFinished(e -> buildNext(keys, 0, forRole));
+        wait.play();
+    }
+
+    private void buildNext(java.util.List<String> keys, int i, Role forRole) {
+        if (role != forRole || i >= keys.size()) return;   // signed out meanwhile, or done
+        try {
+            page(keys.get(i));
+        } catch (Exception error) {
+            error.printStackTrace();
+        }
+        PauseTransition gap = new PauseTransition(Duration.millis(160));   // one page at a time, with room to breathe
+        gap.setOnFinished(e -> buildNext(keys, i + 1, forRole));
+        gap.play();
     }
 
     public void enterWorkspace(Role selectedRole) {
         role = selectedRole;
         pages.clear();
+        factories.clear();
 
         if (role == Role.CUSTOMER) {
-            pages.put("Rooms", new GuestHomePanel(this));
-            pages.put("Book", new GuestBookingPanel(this));
-            pages.put("MyBooking", new GuestManagePanel(this));
+            factories.put("Rooms", () -> new GuestHomePanel(this));
+            factories.put("Book", () -> new GuestBookingPanel(this));
+            factories.put("MyBooking", () -> new GuestManagePanel(this));
         } else if (role == Role.EMPLOYEE) {
             // Employee (staff / staff123): their own work page and messages.
-            pages.put("MyWork", new EmployeeHome(this));
-            pages.put("Messages", new MessagesPanel(this));
+            factories.put("MyWork", () -> new EmployeeHome(this));
+            factories.put("Messages", () -> new MessagesPanel(this));
         } else {
-            pages.put("Dashboard", new Dashboard(this));
-            pages.put("Rooms", role == Role.ADMIN ? new RoomsPanel(this) : new GuestRoomsPanel(this));
+            factories.put("Dashboard", () -> new Dashboard(this));
+            Role r = role;
+            factories.put("Rooms", () -> r == Role.ADMIN ? new RoomsPanel(this) : new GuestRoomsPanel(this));
             if (role == Role.RECEPTIONIST) {
-                pages.put("Reservations", new ReservationsPanel(this));
-                pages.put("Reception", new ReceptionPanel(this));
+                factories.put("Reservations", () -> new ReservationsPanel(this));
+                factories.put("Reception", () -> new ReceptionPanel(this));
+                factories.put("Records", () -> new RecordsPanel(true));   // cancellations, payments, bookings
             } else {
-                pages.put("Reports", new ReportsPanel(this));
+                factories.put("Reports", () -> new ReportsPanel(this));
+                factories.put("Team", () -> new TeamPanel(this));   // departments and members
+                factories.put("Accounts", () -> new AccountsPanel(this));   // every login, by type
+                factories.put("Records", () -> new RecordsPanel(true));     // opened from the red Records button
+                factories.put("Reservations", () -> new ReservationsPanel(this));   // red Reservations button (same as front desk)
             }
-            pages.put("Messages", new MessagesPanel(this));
+            factories.put("Messages", () -> new MessagesPanel(this));
         }
 
         workspace = new BorderPane();
@@ -182,6 +288,7 @@ public class Main extends Application {
         drawer = null;
         if (role == Role.CUSTOMER) {
             chat = new ChatWidget();          // Messenger-style chat button in the corner
+            chat.enableFrontDesk(signedInUser);   // "Talk to a receptionist"
             drawer = new RoomDetailsDrawer(this);   // "What's included" side panel
             root.getChildren().addAll(chat, drawer);
         } else {
@@ -195,27 +302,29 @@ public class Main extends Application {
                             + (admin ? ", and give the revenue for any month or year." : ", and list today's arrivals and departures.")
                             + " Type a question or tap a suggestion.",
                     admin
-                            ? new String[]{"Who's on duty?", "Revenue last month", "Revenue this year", "Find receptionist", "Pending requests"}
-                            : new String[]{"Who's on duty?", "Find housekeeping", "Arrivals today", "Pending requests", "Rooms"});
+                            ? new String[]{"Who's on duty?", "This month", "Cancelled this month", "Payments this month",
+                                    "Revenue this year", "Time off", "Accounts", "Customers waiting"}
+                            : staffRole == Role.RECEPTIONIST
+                            ? new String[]{"Who's on duty?", "Arrivals today", "Pending requests", "Customers waiting",
+                                    "This month", "Cancelled this month", "Payments this month"}
+                            : new String[]{"Who's on duty?", "Find housekeeping", "Time off", "Group chats", "Rooms"});
             root.getChildren().add(chat);
         }
         applyThemeClass();
-        Scene scene = new Scene(root, 1180, 760);
-        Ui.applyStyles(scene);
-        stage.setScene(scene);
-        stage.centerOnScreen();
+        swapRoot(root);
 
         if (role == Role.CUSTOMER) showPage("Rooms");
         else if (role == Role.EMPLOYEE) showPage("MyWork");
         else showPage("Dashboard");
         refreshMessageBadge();
+        buildRestLater();
     }
 
     public void showPage(String requestedPage) {
-        if (role == null || pages.isEmpty()) return;
+        if (role == null || factories.isEmpty()) return;
 
-        String page = pages.containsKey(requestedPage) ? requestedPage : pages.keySet().iterator().next();
-        Parent content = pages.get(page);
+        String page = factories.containsKey(requestedPage) ? requestedPage : factories.keySet().iterator().next();
+        Parent content = page(page);
 
         topBar.setActive(page);
         sidePanel.update(page);
@@ -249,31 +358,118 @@ public class Main extends Application {
             workspace.setCenter(content);
         }
 
-        animateIn(workspace.getCenter());
-        refreshAll();
+        if (!transitioning) animateIn(workspace.getCenter());
+        if (chat != null) chat.setLauncherShown(!(content instanceof MessagesPanel));
+        // Only the page you open is refreshed (the others refresh when you open them): much faster tabs.
+        try {
+            refreshPage(content);
+        } catch (Exception error) {
+            error.printStackTrace();
+            reportError(error);
+        }
     }
 
     /** New page content fades in and rises slightly. */
     private static void animateIn(Node node) {
         if (node == null) return;
+        // Drawn as one cached picture while it fades in, then back to normal: smooth even on big pages.
+        node.setCache(true);
+        node.setCacheHint(javafx.scene.CacheHint.SPEED);
         node.setOpacity(0);
-        node.setTranslateY(14);
-        FadeTransition fade = new FadeTransition(Duration.millis(320), node);
+        node.setTranslateY(10);
+        FadeTransition fade = new FadeTransition(Duration.millis(220), node);
         fade.setToValue(1);
-        TranslateTransition rise = new TranslateTransition(Duration.millis(380), node);
+        TranslateTransition rise = new TranslateTransition(Duration.millis(260), node);
         rise.setToY(0);
         rise.setInterpolator(Interpolator.SPLINE(0.2, 0.8, 0.2, 1));
-        new ParallelTransition(fade, rise).play();
+        ParallelTransition both = new ParallelTransition(fade, rise);
+        both.setOnFinished(e -> node.setCache(false));
+        both.play();
+    }
+
+    /** The window's top node (for pop-ups opened from a page that isn't on screen). */
+    public Node screenRoot() {
+        return root;
+    }
+
+    /** The admin dashboard (built if needed), whose staff rows the Team page reuses. */
+    public Dashboard dashboard() {
+        return page("Dashboard") instanceof Dashboard d ? d : null;
+    }
+
+    /** Refresh a page only if it was already built and is on screen. */
+    private boolean refreshingOther;
+    public void refreshIfBuilt(String key) {
+        Parent p = pages.get(key);
+        if (p == null || p.getScene() == null || refreshingOther) return;
+        refreshingOther = true;
+        try {
+            refreshPage(p);
+        } finally {
+            refreshingOther = false;
+        }
+    }
+
+    /** Open Messages at this conversation (a department group chat or a one-to-one chat). */
+    public void openConversation(String id) {
+        showPage("Messages");
+        if (page("Messages") instanceof MessagesPanel panel) panel.openConversation(id);
     }
 
     /** Open the booking page, pre-filled from a room card on the customer home page. */
     public void bookRoom(java.time.LocalDate in, java.time.LocalDate out, int roomNumber) {
         showPage("Book");
-        if (pages.get("Book") instanceof GuestBookingPanel panel) panel.prefill(in, out, roomNumber);
+        if (page("Book") instanceof GuestBookingPanel panel) panel.prefill(in, out, roomNumber);
+    }
+
+    /** Show a short "something went wrong" note (the full details are printed in the terminal). */
+    private boolean reporting;
+    private void reportError(Throwable error) {
+        if (reporting) return;
+        reporting = true;
+        try {
+            String what = error.getClass().getSimpleName() + (error.getMessage() == null ? "" : ": " + error.getMessage());
+            System.err.println("[Hotel] Problem: " + what);
+            if (root != null && root.getStyleClass().contains("customer-root")) {
+                Toast.show(root, "Could not finish that (" + what + "). Details are in the terminal.");
+            }
+        } catch (Exception ignored) {
+            // never fail while reporting a failure
+        } finally {
+            reporting = false;
+        }
+    }
+
+    /** Rooms and Book a Room show the same dates: a change on one page is copied to the other. */
+    private boolean sharingDates;
+    public void shareDates(Object from, java.time.LocalDate in, java.time.LocalDate out) {
+        if (sharingDates) return;
+        sharingDates = true;
+        try {
+            for (Parent page : pages.values()) {
+                if (page == from) continue;
+                if (page instanceof GuestHomePanel home) home.setDates(in, out);
+                else if (page instanceof GuestBookingPanel book) book.setDates(in, out);
+            }
+        } finally {
+            sharingDates = false;
+        }
     }
 
     public void refreshAll() {
         for (Parent page : pages.values()) {
+            // One page failing to refresh must never stop the others (or the tabs) from working.
+            try {
+                refreshPage(page);
+            } catch (Exception error) {
+                error.printStackTrace();
+                reportError(error);
+            }
+        }
+    }
+
+    private void refreshPage(Parent page) {
+        {
             if (page instanceof Dashboard p) p.refreshData();
             else if (page instanceof RoomsPanel p) p.refreshTable();
             else if (page instanceof ReservationsPanel p) p.refreshTable();
@@ -284,6 +480,9 @@ public class Main extends Application {
             else if (page instanceof GuestManagePanel p) p.refreshData();
             else if (page instanceof EmployeeHome p) p.refreshData();
             else if (page instanceof MessagesPanel p) p.refreshData();
+            else if (page instanceof TeamPanel p) p.refreshData();
+            else if (page instanceof AccountsPanel p) p.refreshData();
+            else if (page instanceof RecordsPanel p) p.refreshData();
         }
     }
 

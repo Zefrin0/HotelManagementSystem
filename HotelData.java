@@ -296,6 +296,13 @@ public class HotelData {
         return false;
     }
 
+    /** The first night on or after {@code from} when this room is free (skips over back-to-back bookings). */
+    public static LocalDate nextFreeDate(int roomNumber, LocalDate from) {
+        LocalDate day = from;
+        for (int guard = 0; guard < 730 && hasConflict(roomNumber, day, day.plusDays(1), -1); guard++) day = day.plusDays(1);
+        return day;
+    }
+
     // 1. Gets rooms available for the selected dates
     public static ArrayList<Room> getAvailableRooms(
             LocalDate checkIn, LocalDate checkOut) {

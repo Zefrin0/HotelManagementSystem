@@ -173,7 +173,8 @@ public class Dashboard extends VBox {
         offCard.setManaged(showRequests);
 
         if (admin) {
-            getChildren().addAll(hero, roomsTitle, roomTiles, todayTitle, todayTiles,
+            // Admin has its own look: a dark command header with an occupancy ring, and one room-status bar.
+            getChildren().addAll(adminHero(date, sub), sectionTitle("Room status"), roomBarCard(), todayTitle, adminTodayStrip(),
                     sectionTitle("This month"), monthSummary, trendTitle, trends, teamTitle, offCard, team);
         } else {
             // Front desk: today's work first, then rooms, then the month and trends, then the team.
@@ -1547,6 +1548,222 @@ public class Dashboard extends VBox {
         return card;
     }
 
+    // =================================================================
+    // Admin header and room-status bar (admin only)
+    // =================================================================
+
+    private final javafx.scene.shape.Arc ring = new javafx.scene.shape.Arc(0, 0, 46, 46, 90, 0);
+    private final Label ringValue = new Label("0%");
+    private final Label heroHello = new Label("Good morning,");
+    private final Label heroName = new Label("Administrator.");
+    private final Label heroRevenue = new Label();
+    private final Label heroPending = new Label();
+    private final Label heroGuests = new Label();
+    private final GridPane roomBar = new GridPane();
+    private final HBox roomLegend = new HBox(18);
+    private final Label roomBarTitle = new Label();
+
+    private Node adminHero(Label date, Label sub) {
+        greeting.getStyleClass().setAll("label", "admin-hero-title");
+        date.getStyleClass().setAll("label", "admin-hero-eyebrow");
+        sub.getStyleClass().setAll("label", "admin-hero-sub");
+        // Minimal, like a brand card: an outlined mark, the name in wide spaced letters, one quiet line under it.
+        Label mark = new Label("SD");
+        mark.getStyleClass().add("admin-mark");
+        mark.setMinSize(46, 46);
+        mark.setMaxSize(46, 46);
+        mark.setAlignment(Pos.CENTER);
+        Label brand = new Label(spaced("SENIOR DEVELOPERS"));
+        brand.getStyleClass().add("admin-brand");
+        HBox logo = new HBox(16, mark, brand);
+        logo.setAlignment(Pos.CENTER);
+        heroHello.getStyleClass().add("admin-tagline");
+        VBox left = new VBox(16, logo, heroHello);
+        left.setAlignment(Pos.CENTER_LEFT);
+        HBox.setHgrow(left, Priority.ALWAYS);
+
+        // Occupancy ring
+        javafx.scene.shape.Circle track = new javafx.scene.shape.Circle(46);
+        track.getStyleClass().add("admin-ring-track");
+        ring.setType(javafx.scene.shape.ArcType.OPEN);
+        ring.getStyleClass().add("admin-ring");
+        ringValue.getStyleClass().add("admin-ring-value");
+        Label ringLabel = new Label("occupied");
+        ringLabel.getStyleClass().add("admin-ring-label");
+        StackPane ringBox = new StackPane(new Group(track, ring), new VBox(0, ringValue, ringLabel) {{ setAlignment(Pos.CENTER); }});
+        ringBox.setMinSize(110, 110);
+
+        // Three key numbers
+        VBox revenueStat = heroStat(heroRevenue, "Revenue this year");
+        VBox pendingStat = heroStat(heroPending, "Waiting for approval");
+        VBox guestsStat = heroStat(heroGuests, "Guests in house");
+        revenueStat.getStyleClass().add("admin-stat-divided");
+        pendingStat.getStyleClass().add("admin-stat-divided");
+        VBox stats = new VBox(0, revenueStat, pendingStat, guestsStat);
+        stats.setMinWidth(170);
+        stats.setAlignment(Pos.CENTER_LEFT);
+        HBox right = new HBox(22, ringBox, stats);
+        right.setAlignment(Pos.CENTER);
+        right.getStyleClass().add("admin-hero-panel");
+
+        // Centered: just the mark, the name and one line (the numbers are in the tiles below).
+        left.setAlignment(Pos.CENTER);
+        StackPane content = new StackPane(left);
+        content.setPadding(new Insets(30, 40, 30, 40));
+
+        // Its own photos (the hotel's balcony and entrance, slowly moving), under a dark wash for the text.
+        LoginBackground photo = new LoginBackground("/room-suite.jpg", "/room-deluxe.jpg");
+        Region wash = new Region();
+        wash.getStyleClass().add("admin-hero-wash");
+        wash.setMouseTransparent(true);
+        StackPane hero = new StackPane(photo, wash, content);
+        hero.getStyleClass().add("admin-hero");
+        hero.setMinHeight(320);
+        hero.setPrefHeight(320);
+        hero.setMaxHeight(320);
+        Rectangle clip = new Rectangle();
+        clip.setArcWidth(48);
+        clip.setArcHeight(48);
+        clip.widthProperty().bind(hero.widthProperty());
+        clip.heightProperty().bind(hero.heightProperty());
+        hero.setClip(clip);
+        return hero;
+    }
+
+    /** Admin "Today": one card, five equal columns with thin dividers (instead of five separate tiles). */
+    private Node adminTodayStrip() {
+        HBox strip = new HBox(0,
+                stripCell(I_BELL, "Pending approvals", "Bookings and days off", pending, "tone-amber"),
+                stripCell(I_IN, "Arrivals", "Checking in today", arrivals, "tone-green"),
+                stripCell(I_OUT, "Departures", "Checking out today", departures, "tone-blue"),
+                stripCell(I_MONEY, "Revenue", "Bookings in " + LocalDate.now().getYear(), yearRevenue, "tone-accent"),
+                stripCell(I_MONEY, "All recorded", "Since the start", revenue, "tone-neutral"));
+        for (int i = 0; i < strip.getChildren().size(); i++) {
+            Node cell = strip.getChildren().get(i);
+            if (i > 0) cell.getStyleClass().add("strip-divided");
+        }
+        strip.getStyleClass().addAll("apple-card", "admin-today");
+        return strip;
+    }
+
+    private static HBox stripCell(String svg, String heading, String hint, Label value, String tone) {
+        SVGPath icon = new SVGPath();
+        icon.setContent(svg);
+        icon.setFillRule(FillRule.EVEN_ODD);
+        icon.getStyleClass().add("dash-icon");
+        icon.setScaleX(0.55);
+        icon.setScaleY(0.55);
+        StackPane badge = new StackPane(new Group(icon));
+        badge.getStyleClass().addAll("dash-badge", tone);
+        badge.setMinSize(30, 30);
+        badge.setMaxSize(30, 30);
+        value.getStyleClass().add("strip-value");
+        value.setMinWidth(Region.USE_PREF_SIZE);
+        Label title = new Label(heading);
+        title.getStyleClass().add("strip-heading");
+        VBox text = new VBox(0, value, title);
+        HBox cell = new HBox(10, badge, text);
+        cell.setAlignment(Pos.CENTER_LEFT);
+        cell.getStyleClass().add("strip-cell");
+        javafx.scene.control.Tooltip.install(cell, new javafx.scene.control.Tooltip(hint));
+        HBox.setHgrow(cell, Priority.ALWAYS);
+        cell.setMaxWidth(Double.MAX_VALUE);
+        cell.setPrefWidth(150);
+        return cell;
+    }
+
+    /** "SENIOR" -> "S E N I O R" (wide letter spacing, which JavaFX CSS doesn't have). */
+    private static String spaced(String text) {
+        StringBuilder sb = new StringBuilder();
+        for (char c : text.toCharArray()) sb.append(c == ' ' ? "   " : c + " ");
+        return sb.toString().trim();
+    }
+
+    private static VBox heroStat(Label value, String caption) {
+        value.getStyleClass().add("admin-stat-value");
+        Label c = new Label(caption);
+        c.getStyleClass().add("admin-stat-label");
+        VBox box = new VBox(0, value, c);
+        box.setPadding(new Insets(7, 0, 7, 0));
+        return box;
+    }
+
+    private static Button adminAction(String text, Runnable run) {
+        Button b = new Button(text);
+        b.getStyleClass().add("admin-hero-action");
+        b.setMinWidth(Region.USE_PREF_SIZE);
+        b.setOnAction(e -> run.run());
+        return b;
+    }
+
+    /** One card: a bar split into available / reserved / occupied / maintenance, with a legend. */
+    private Node roomBarCard() {
+        roomBarTitle.getStyleClass().add("summary-muted");
+        roomBar.getStyleClass().add("admin-room-bar");
+        roomBar.setMinHeight(10);
+        roomBar.setPrefHeight(10);
+        roomBar.setMaxHeight(10);
+        roomBar.setHgap(3);
+        Rectangle clip = new Rectangle();
+        clip.setArcWidth(10);
+        clip.setArcHeight(10);
+        clip.widthProperty().bind(roomBar.widthProperty());
+        clip.heightProperty().bind(roomBar.heightProperty());
+        roomBar.setClip(clip);
+        VBox card = new VBox(14, roomBarTitle, roomBar, roomLegend);
+        card.getStyleClass().addAll("apple-card", "admin-room-card");
+        return card;
+    }
+
+    private void refreshAdminVisuals() {
+        int hour = LocalTime.now().getHour();
+        StaffData.Staff me = StaffData.forAccount(main.getSignedInUser());
+        heroHello.setText((hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening") + ", "
+                + (me != null ? me.name().split(" ")[0] : "Administrator") + "  \u2014  "
+                + LocalDate.now().format(DateTimeFormatter.ofPattern("EEEE, d MMMM", Locale.ENGLISH)));
+        int total = HotelData.rooms.size();
+        int occupied = HotelData.countRooms("Occupied");
+        int reserved = HotelData.countRooms("Reserved");
+        int available = HotelData.countRooms("Available");
+        int other = Math.max(0, total - occupied - reserved - available);
+        double pct = total == 0 ? 0 : (double) occupied / total;
+        ring.setLength(-360 * pct);
+        ring.setVisible(pct > 0);   // no dot at 0%
+        ringValue.setText(Math.round(pct * 100) + "%");
+        heroRevenue.setText(Ui.shortMoney(HotelData.yearSummary(LocalDate.now().getYear())[0]));
+        heroPending.setText(pending.getText());
+        heroGuests.setText(String.valueOf(occupied));
+
+        roomBarTitle.setText(total + " rooms  \u00b7  " + available + " free right now");
+        roomBar.getChildren().clear();
+        roomBar.getColumnConstraints().clear();
+        String[][] parts = {{"Available", String.valueOf(available), "bar-free"}, {"Reserved", String.valueOf(reserved), "bar-reserved"},
+                {"Occupied", String.valueOf(occupied), "bar-occupied"}, {"Maintenance / other", String.valueOf(other), "bar-other"}};
+        roomLegend.getChildren().clear();
+        int col = 0;
+        for (String[] p : parts) {
+            int n = Integer.parseInt(p[1]);
+            Region dot = new Region();
+            dot.getStyleClass().addAll("admin-dot", p[2]);
+            dot.setMinSize(10, 10);
+            dot.setMaxSize(10, 10);
+            Label l = new Label(p[0] + "  " + n + (total == 0 ? "" : "  \u00b7  " + Math.round(100.0 * n / total) + "%"));
+            l.getStyleClass().add("admin-legend");
+            HBox item = new HBox(6, dot, l);
+            item.setAlignment(Pos.CENTER_LEFT);
+            roomLegend.getChildren().add(item);
+            if (n == 0 || total == 0) continue;
+            ColumnConstraints cc = new ColumnConstraints();
+            cc.setPercentWidth(100.0 * n / total);
+            roomBar.getColumnConstraints().add(cc);
+            Region seg = new Region();
+            seg.getStyleClass().addAll("admin-seg", p[2]);
+            seg.setMaxWidth(Double.MAX_VALUE);
+            seg.setMaxHeight(Double.MAX_VALUE);
+            roomBar.add(seg, col++, 0);
+        }
+    }
+
     private static Button action(String text, Runnable run) {
         Button b = new Button(text + "  ›");
         b.getStyleClass().add("hero-action");
@@ -1600,6 +1817,8 @@ public class Dashboard extends VBox {
         yearRevenue.setText(Ui.shortMoney(thisYear));
         revenue.setTooltip(new javafx.scene.control.Tooltip(Ui.money(all)));
         yearRevenue.setTooltip(new javafx.scene.control.Tooltip(Ui.money(thisYear)));
+
+        if (main.getRole() == Role.ADMIN) refreshAdminVisuals();
 
         // Mini graphs: last 6 months
         double[][] six = lastSixMonths();

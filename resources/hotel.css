@@ -2287,3 +2287,114 @@
 .theme-dark .context-menu .menu-item .menu-icon { -fx-fill: #a1a1a6; }
 .context-menu .menu-item > .left-container { -fx-padding: 0 10 0 0; }
 .context-menu { -fx-padding: 6; -fx-min-width: 180; }
+
+/* Admin dashboard: dark command header + occupancy ring + room-status bar */
+.admin-hero {
+    -fx-background-color: linear-gradient(to right, #0f1e2c 0%, #12343b 55%, #0f8c7e 140%);
+    -fx-background-radius: 24;
+    -fx-effect: dropshadow(three-pass-box, rgba(0,0,0,0.25), 20, 0, 0, 6);
+}
+.admin-hero-eyebrow { -fx-text-fill: #7fe0d2; -fx-font-size: 11px; -fx-font-weight: bold; }
+.admin-hero-title { -fx-text-fill: white; -fx-font-size: 34px; -fx-font-weight: bold; }
+.admin-hero-sub { -fx-text-fill: rgba(255,255,255,0.75); -fx-font-size: 14px; }
+.button.admin-hero-action {
+    -fx-background-color: rgba(255,255,255,0.10); -fx-text-fill: white; -fx-font-weight: bold; -fx-font-size: 12px;
+    -fx-background-radius: 10; -fx-border-color: rgba(255,255,255,0.18); -fx-border-radius: 10; -fx-padding: 7 14; -fx-cursor: hand;
+}
+.button.admin-hero-action:hover { -fx-background-color: rgba(255,255,255,0.20); }
+.admin-hero-panel { -fx-background-color: rgba(255,255,255,0.06); -fx-background-radius: 18; -fx-padding: 16 22; }
+.admin-ring-track { -fx-fill: transparent; -fx-stroke: rgba(255,255,255,0.14); -fx-stroke-width: 12; }
+.admin-ring { -fx-fill: transparent; -fx-stroke: #5fd6c6; -fx-stroke-width: 12; -fx-stroke-line-cap: round; }
+.admin-ring-value { -fx-text-fill: white; -fx-font-size: 26px; -fx-font-weight: bold; }
+.admin-ring-label { -fx-text-fill: rgba(255,255,255,0.65); -fx-font-size: 11px; }
+.admin-stat-value { -fx-text-fill: white; -fx-font-size: 20px; -fx-font-weight: bold; }
+.admin-stat-label { -fx-text-fill: rgba(255,255,255,0.6); -fx-font-size: 11px; }
+.admin-room-bar { -fx-background-color: -field; -fx-background-radius: 9; }
+.admin-seg.bar-free, .admin-dot.bar-free { -fx-background-color: #34c759; }
+.admin-seg.bar-reserved, .admin-dot.bar-reserved { -fx-background-color: #ff9f0a; }
+.admin-seg.bar-occupied, .admin-dot.bar-occupied { -fx-background-color: #0a84ff; }
+.admin-seg.bar-other, .admin-dot.bar-other { -fx-background-color: #8e8e93; }
+.admin-dot { -fx-background-radius: 5; }
+.admin-legend { -fx-text-fill: -text-1; -fx-font-size: 12px; -fx-font-weight: bold; }
+.admin-hero { -fx-background-color: #0f1e2c; }
+.admin-hero-wash { -fx-background-color: linear-gradient(to right, rgba(10,22,32,0.92) 0%, rgba(12,40,48,0.78) 50%, rgba(15,140,126,0.45) 100%); }
+.admin-hero-panel { -fx-background-color: rgba(10,22,32,0.45); }
+
+/* Admin header, Apple-style: full photo, soft fade for the words, a clean white card for the numbers */
+.admin-hero { -fx-background-color: #000000; -fx-effect: dropshadow(three-pass-box, rgba(0,0,0,0.18), 24, 0, 0, 8); }
+.admin-hero-wash { -fx-background-color: linear-gradient(to right, rgba(0,0,0,0.62) 0%, rgba(0,0,0,0.38) 45%, rgba(0,0,0,0.05) 75%); }
+.admin-hero-eyebrow { -fx-text-fill: rgba(255,255,255,0.78); -fx-font-size: 12px; -fx-font-weight: bold; }
+.admin-hero-title { -fx-text-fill: white; -fx-font-size: 40px; -fx-font-weight: bold; }
+.admin-hero-sub { -fx-text-fill: rgba(255,255,255,0.86); -fx-font-size: 15px; }
+.admin-hero-panel {
+    -fx-background-color: rgba(255,255,255,0.94); -fx-background-radius: 22; -fx-padding: 18 22;
+    -fx-effect: dropshadow(three-pass-box, rgba(0,0,0,0.22), 22, 0, 0, 8);
+}
+.admin-ring-track { -fx-fill: transparent; -fx-stroke: #e5e5ea; -fx-stroke-width: 9; }
+.admin-ring { -fx-fill: transparent; -fx-stroke: #0f8c7e; -fx-stroke-width: 9; -fx-stroke-line-cap: round; }
+.admin-ring-value { -fx-text-fill: #1d1d1f; -fx-font-size: 24px; -fx-font-weight: bold; }
+.admin-ring-label { -fx-text-fill: #86868b; -fx-font-size: 11px; }
+.admin-stat-value { -fx-text-fill: #1d1d1f; -fx-font-size: 19px; -fx-font-weight: bold; }
+.admin-stat-label { -fx-text-fill: #86868b; -fx-font-size: 11px; }
+.admin-stat-divided { -fx-border-color: transparent transparent #e5e5ea transparent; -fx-border-width: 0 0 1 0; }
+.admin-room-card { -fx-padding: 20 22; }
+.admin-room-bar { -fx-background-color: transparent; }
+.admin-legend { -fx-text-fill: -text-2; -fx-font-size: 12px; -fx-font-weight: normal; }
+
+/* Admin header, magazine style (like the reference): light fade on the left, dark + warm headline, dark pill button */
+.admin-hero-wash { -fx-background-color: linear-gradient(to right, rgba(250,246,240,0.95) 0%, rgba(250,246,240,0.80) 35%, rgba(250,246,240,0.0) 62%); }
+.admin-hero-eyebrow { -fx-text-fill: #6b6258; -fx-font-size: 11px; -fx-font-weight: bold; }
+.admin-hero-rule { -fx-background-color: #b7a99a; }
+.admin-headline { -fx-text-fill: #1d1d1f; -fx-font-size: 46px; -fx-font-weight: bold; }
+.admin-headline-accent { -fx-text-fill: #8a5a3c; }
+.admin-hero-sub { -fx-text-fill: #4a4540; -fx-font-size: 14px; }
+.button.admin-pill {
+    -fx-background-color: #2b2d26; -fx-text-fill: white; -fx-font-size: 13px; -fx-font-weight: bold;
+    -fx-background-radius: 980; -fx-border-color: transparent; -fx-padding: 6 6 6 20; -fx-cursor: hand;
+}
+.button.admin-pill:hover { -fx-background-color: #000000; }
+.admin-pill-arrow { -fx-background-color: white; -fx-background-radius: 14; -fx-text-fill: #2b2d26; -fx-font-size: 14px; -fx-font-weight: bold; }
+
+/* Admin header, minimal brand style (dark interior photo, outlined mark, wide spaced name) */
+.admin-hero-wash { -fx-background-color: linear-gradient(to right, rgba(14,14,16,0.82) 0%, rgba(14,14,16,0.55) 45%, rgba(14,14,16,0.25) 100%); }
+.admin-mark { -fx-text-fill: white; -fx-font-size: 16px; -fx-font-weight: bold; -fx-border-color: white; -fx-border-width: 1.6; -fx-border-radius: 4; }
+.admin-brand { -fx-text-fill: white; -fx-font-size: 22px; -fx-font-weight: normal; }
+.admin-tagline { -fx-text-fill: rgba(255,255,255,0.72); -fx-font-size: 13px; }
+.admin-hero-panel {
+    -fx-background-color: rgba(20,20,22,0.55); -fx-background-radius: 18; -fx-padding: 16 22;
+    -fx-border-color: rgba(255,255,255,0.12); -fx-border-radius: 18; -fx-effect: null;
+}
+.admin-ring-track { -fx-stroke: rgba(255,255,255,0.14); }
+.admin-ring { -fx-stroke: #e8e2d6; }
+.admin-ring-value { -fx-text-fill: white; }
+.admin-ring-label { -fx-text-fill: rgba(255,255,255,0.6); }
+.admin-stat-value { -fx-text-fill: white; }
+.admin-stat-label { -fx-text-fill: rgba(255,255,255,0.6); }
+.admin-stat-divided { -fx-border-color: transparent transparent rgba(255,255,255,0.12) transparent; }
+
+/* Admin header: final, readable on any photo */
+.admin-hero-wash { -fx-background-color: linear-gradient(to right, rgba(12,12,14,0.86) 0%, rgba(12,12,14,0.62) 48%, rgba(12,12,14,0.30) 100%); }
+.admin-mark { -fx-text-fill: #ffffff; -fx-border-color: rgba(255,255,255,0.9); }
+.admin-brand { -fx-text-fill: #ffffff; -fx-font-size: 24px; }
+.admin-tagline { -fx-text-fill: rgba(255,255,255,0.78); -fx-font-size: 13px; }
+.admin-hero-panel { -fx-background-color: rgba(18,18,20,0.62); -fx-padding: 14 22; }
+/* Centered header: even shade over the whole photo */
+.admin-hero-wash { -fx-background-color: radial-gradient(center 50% 50%, radius 75%, rgba(10,10,12,0.72), rgba(10,10,12,0.45)); }
+.admin-brand { -fx-font-size: 28px; }
+.admin-mark { -fx-min-width: 52; -fx-min-height: 52; -fx-max-width: 52; -fx-max-height: 52; -fx-font-size: 18px; }
+.admin-tagline { -fx-font-size: 14px; }
+
+/* Admin "Today": one card with five even columns */
+.admin-today { -fx-padding: 20 8; }
+.strip-cell { -fx-padding: 2 22; }
+.strip-divided { -fx-border-color: transparent transparent transparent rgba(127,127,127,0.18); -fx-border-width: 0 0 0 1; }
+.strip-heading { -fx-font-size: 12px; -fx-font-weight: bold; -fx-text-fill: -text-2; }
+.label.strip-value { -fx-font-size: 30px; -fx-font-weight: bold; -fx-text-fill: -text-1; }
+.strip-hint { -fx-font-size: 11px; -fx-text-fill: -text-2; }
+
+/* Admin "Today" strip: compact, no grey boxes, same colour numbers */
+.admin-today { -fx-padding: 12 6; }
+.admin-today .strip-cell { -fx-background-color: transparent; -fx-background-radius: 0; -fx-padding: 4 18; -fx-effect: null; }
+.admin-today .strip-cell:hover { -fx-background-color: rgba(127,127,127,0.06); -fx-background-radius: 10; }
+.admin-today .label.strip-value { -fx-font-size: 20px; -fx-font-weight: bold; -fx-text-fill: -text-1; }
+.admin-today .strip-heading { -fx-font-size: 11px; -fx-font-weight: normal; -fx-text-fill: -text-2; }

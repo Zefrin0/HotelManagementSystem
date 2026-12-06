@@ -139,10 +139,14 @@ class HotelUiTest {
     }
 
     private void login(boolean admin) {
-        @SuppressWarnings("unchecked") ComboBox<String> role = (ComboBox<String>) root().lookup("#login-role");
-        role.getSelectionModel().select(admin ? 1 : 0);
         ((TextField) root().lookup("#login-username")).setText(admin ? "admin" : "receptionist");
         ((TextField) root().lookup("#login-password")).setText(admin ? "admin123" : "reception123");
+        click("staff-login");
+    }
+
+    private void loginCustomer() {
+        ((TextField) root().lookup("#login-username")).setText("customer");
+        ((TextField) root().lookup("#login-password")).setText("customer123");
         click("staff-login");
     }
 
@@ -172,7 +176,7 @@ class HotelUiTest {
             assertTrue(labels(root()).contains("Recorded Revenue: " + Ui.money(14000)));
             app.showPage("Reception");
             assertNull(root().lookup("#reception-table"));
-            click("nav-logout"); click("guest-access");
+            click("nav-logout"); loginCustomer();
             assertEquals(Role.CUSTOMER, app.getRole());
             assertNull(root().lookup("#nav-reception"));
             assertNull(root().lookup("#nav-reports"));
@@ -188,7 +192,7 @@ class HotelUiTest {
 
     @Test void customerBookingRequiresEmailAndIdAndStaysPreviewOnly() throws Exception {
         fx(() -> {
-            click("guest-access"); click("nav-book");
+            loginCustomer(); click("nav-book");
             click("review-booking");
             assertTrue(text("booking-feedback").contains("Complete the required fields"));
             ((TextField) root().lookup("#booking-name")).setText("Sample Guest");
@@ -207,7 +211,7 @@ class HotelUiTest {
             click("review-booking");
             assertTrue(text("booking-feedback").contains("Booking preview ready"));
             assertEquals(5, HotelData.reservations.size());
-            click("nav-logout"); click("guest-access"); click("nav-book");
+            click("nav-logout"); loginCustomer(); click("nav-book");
             assertEquals("", ((TextField) root().lookup("#booking-email")).getText());
             assertNull(root().lookup("#booking-id").getUserData());
         });
@@ -238,7 +242,7 @@ class HotelUiTest {
             table("rooms-table").getSelectionModel().select(0);
             input("1750"); message("Room rate updated."); click("update-rate");
             assertEquals(1750, HotelData.findRoom(101).rate);
-            assertEquals(11, HotelData.rooms.size());
+            assertEquals(INITIAL_ROOMS.size() + 1, HotelData.rooms.size());
         });
     }
 

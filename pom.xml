@@ -73,6 +73,7 @@
                         <monocle.platform>Headless</monocle.platform>
                         <prism.order>sw</prism.order>
                         <headless.geometry>1600x1000-32</headless.geometry>
+                        <hotel.noPersist>true</hotel.noPersist>
                     </systemPropertyVariables>
                 </configuration>
             </plugin>

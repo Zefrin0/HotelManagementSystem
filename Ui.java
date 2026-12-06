@@ -117,6 +117,64 @@ public final class Ui {
         return column;
     }
 
+    /** Room statuses staff can choose from. */
+    public static final String[] ROOM_STATUSES = {"Available", "Reserved", "Occupied", "Maintenance"};
+
+    /**
+     * Status column where each status tag is a small menu: click it to change the status.
+     * {@code onChange} receives the row and the chosen status.
+     */
+    public static <T> TableColumn<T, String> editableStatusColumn(
+            String title, double width, Function<T, String> value, String[] options,
+            java.util.function.BiConsumer<T, String> onChange) {
+        TableColumn<T, String> column = column(title, width, value);
+        column.setMinWidth(150);
+        column.setCellFactory(ignored -> new TableCell<>() {
+            private final MenuButton menu = new MenuButton();
+            {
+                for (String option : options) {
+                    MenuItem item = new MenuItem(option);
+                    item.setOnAction(e -> {
+                        T row = getTableRow() == null ? null : getTableRow().getItem();
+                        if (row != null && !option.equals(getItem())) onChange.accept(row, option);
+                    });
+                    menu.getItems().add(item);
+                }
+                menu.setTooltip(new Tooltip("Click to change the status"));
+            }
+
+            @Override
+            protected void updateItem(String status, boolean empty) {
+                super.updateItem(status, empty);
+                setText(null);
+                if (empty || status == null) {
+                    setGraphic(null);
+                    return;
+                }
+                menu.setText(status);
+                String style = switch (status) {
+                    case "Available", "Checked In" -> "status-green";
+                    case "Reserved" -> "status-amber";
+                    case "Occupied" -> "status-blue";
+                    default -> "status-neutral";
+                };
+                menu.getStyleClass().setAll("menu-button", "status-badge", "status-menu", style);
+                setGraphic(menu);
+            }
+        });
+        return column;
+    }
+
+    /** Short money for small tiles: ₱547k, ₱1.2M, ₱950. */
+    public static String shortMoney(double amount) {
+        double a = Math.abs(amount);
+        String sign = amount < 0 ? "-" : "";
+        if (a >= 1_000_000) return sign + String.format("\u20b1%.1fM", a / 1_000_000).replace(".0M", "M");
+        if (a >= 10_000) return sign + String.format("\u20b1%.0fk", a / 1000);
+        if (a >= 1000) return sign + String.format("\u20b1%.1fk", a / 1000).replace(".0k", "k");
+        return sign + String.format("\u20b1%.0f", a);
+    }
+
     /** Retain object selection and the user's sort order when refreshing records. */
     public static <T> void refresh(TableView<T> table, java.util.Collection<T> records) {
         T selected = table.getSelectionModel().getSelectedItem();
@@ -137,10 +195,33 @@ public final class Ui {
         }
         dialog.getDialogPane().getStylesheets().add(stylesheet());
         dialog.getDialogPane().getStyleClass().add("hotel-dialog");
+        // Customer pages: pass the light/dark theme on, so pop-ups match the Apple-style pages.
+        if (owner.getScene() != null) {
+            var rootClasses = owner.getScene().getRoot().getStyleClass();
+            for (String theme : new String[]{"theme-dark", "theme-light"}) {
+                if (rootClasses.contains(theme)) dialog.getDialogPane().getStyleClass().addAll(theme, "apple-dialog");
+            }
+            // Let each button grow to fit its label instead of cutting it to "...".
+            dialog.setOnShowing(e -> {
+                for (ButtonType type : dialog.getDialogPane().getButtonTypes()) {
+                    javafx.scene.Node b = dialog.getDialogPane().lookupButton(type);
+                    if (b instanceof Button button) {
+                        button.setMinWidth(Region.USE_PREF_SIZE);
+                        ButtonBar.setButtonUniformSize(button, false);
+                    }
+                }
+            });
+        }
         dialog.setHeaderText(null);
     }
 
     public static void message(Node owner, String message) {
+        // Customer pages: a notification that slides in and hides itself.
+        StackPane customer = Toast.customerRoot(owner);
+        if (customer != null) {
+            Toast.show(customer, message);
+            return;
+        }
         Alert alert = new Alert(Alert.AlertType.INFORMATION, message, ButtonType.OK);
         alert.setTitle("Hotel Management System");
         prepareDialog(alert, owner);

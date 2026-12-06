@@ -7,16 +7,28 @@ public class RoomsPanel extends VBox {
 
     public RoomsPanel(Main main) {
         Ui.page(this, "Room Availability and Management");
-        getChildren().add(new Label("Manage room details, nightly rates, and current status."));
+        getChildren().add(new Label("Manage room details and nightly rates. Click a room's status to change it."));
 
         table.getColumns().add(Ui.column("Room Number", 120, r -> r.number));
-        table.getColumns().add(Ui.column("Room Type", 180, r -> r.type));
+        table.getColumns().add(Ui.column("Room Type", 140, r -> r.type));
+        table.getColumns().add(Ui.column("Building", 130, r -> r.building()));
+        table.getColumns().add(Ui.column("Floor", 80, r -> r.floor()));
         table.getColumns().add(Ui.moneyColumn("Rate / Night", 160, r -> r.rate));
-        table.getColumns().add(Ui.statusColumn("Status", 150, r -> r.status));
+        table.getColumns().add(Ui.editableStatusColumn("Status", 160, r -> r.status, Ui.ROOM_STATUSES,
+                (r, status) -> changeStatus(r.number, status)));
 
         Button add = Ui.button("Add Room", "add-room", true, this::addRoom);
         Button update = Ui.button("Update Selected Rate", "update-rate", false, this::updateRate);
         getChildren().addAll(table, new HBox(10, add, update));
+        refreshTable();
+    }
+
+    /** Staff changed a room's status from the table. Saved straight away. */
+    private void changeStatus(int number, String status) {
+        HotelData.Room room = HotelData.findRoom(number);
+        if (room == null) return;
+        room.status = status;
+        DataStore.save();
         refreshTable();
     }
 

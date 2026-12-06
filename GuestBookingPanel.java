@@ -1,16 +1,58 @@
+import javafx.animation.*;
+import javafx.geometry.Insets;
+import javafx.geometry.Pos;
+import javafx.scene.Node;
 import javafx.scene.control.*;
 import javafx.scene.layout.*;
+import javafx.scene.shape.Rectangle;
+import javafx.scene.text.Text;
+import javafx.scene.text.TextFlow;
+import javafx.util.Duration;
 import javafx.util.StringConverter;
 
 import java.time.LocalDate;
+import java.time.temporal.ChronoUnit;
 
+/**
+ * Book a Room, Apple-style: three numbered steps on the left (dates, room, your details) and a
+ * live summary on the right that shows the chosen room, where it is, what's included, and the
+ * price. After booking, the page turns into a receipt that can be saved or printed.
+ */
 public class GuestBookingPanel extends VBox {
-    private DatePicker arrival, departure;
-    private ComboBox<HotelData.Room> room;
+    private final Main main;
+    private final DatePicker arrival = new DatePicker();
+    private final DatePicker departure = new DatePicker();
+    private final ComboBox<HotelData.Room> room = new ComboBox<>();
+    private final TextField name = new TextField();
+    private final TextField email = new TextField();
+    private final TextField phone = new TextField();
+    private final CheckBox consent = new CheckBox("I agree to share my contact details with the hotel.");
+    private final Label feedback = new Label();
+    private final VBox summary = new VBox();
+    private final VBox details = new VBox(12);
+    private final Label heroEyebrow = new Label();
+    private final Label heroTitle = new Label();
+    private final Label heroSub = new Label();
+    private final VBox heroText = new VBox(4, heroEyebrow, heroTitle, heroSub);
+    private final Button book = new Button("Request booking");
+    private final StackPane stack = new StackPane();
+    private final FlowPane roomTiles = new FlowPane(10, 10);
+    private final Label roomCount = new Label();
+    private final TextArea requestsText = new TextArea();
+    private final FlowPane requestChips = new FlowPane(6, 6);
+    private String typeFilter = "All";
+    private String buildingFilter = "Any building";
+    private final Node formView;
 
-    /** Pre-fill dates and room when a guest picks a room card on the home page. */
+    /** Pre-fill dates and room when a guest picks a room on the home page. */
     public void prefill(LocalDate in, LocalDate out, int roomNumber) {
-        if (in == null || out == null || !out.isAfter(in) || in.isBefore(LocalDate.now())) return;
+        showForm();
+        if (in == null || out == null || !out.isAfter(in) || in.isBefore(LocalDate.now())) {
+            main.sideNote(roomNumber > 0
+                    ? "Pick your dates first, then Room " + roomNumber + " will be waiting in step 2."
+                    : "Let's start with your dates!");
+            return;
+        }
         arrival.setValue(in);
         departure.setValue(out);
         for (HotelData.Room r : room.getItems()) {
@@ -19,7 +61,7 @@ public class GuestBookingPanel extends VBox {
     }
 
     private static String describe(HotelData.Room r) {
-        return r.number + " · " + r.type + " · " + Ui.money(r.rate) + " / night";
+        return "Room " + r.number + "  ·  " + r.type + "  ·  " + r.location() + "  ·  " + Ui.money(r.rate) + " / night";
     }
 
     /** A button cell that shows the chosen room, or the given hint when nothing is selected. */
@@ -32,20 +74,25 @@ public class GuestBookingPanel extends VBox {
         };
     }
 
-    public GuestBookingPanel() {
-        Ui.page(this, "Book a room");
-        GridPane form = Ui.form();
-        TextField name = new TextField(), email = new TextField(), phone = new TextField();
-        Ui.field(form, 0, "Full name *", name, "booking-name");
-        Ui.field(form, 1, "Email address *", email, "booking-email");
-        email.setPromptText("For reservation updates from the hotel");
-        Ui.field(form, 2, "Phone (optional)", phone, "booking-phone");
+    public GuestBookingPanel(Main main) {
+        this.main = main;
+        getStyleClass().add("apple-page");
+        setSpacing(22);
 
-        arrival = new DatePicker(); departure = new DatePicker();
-        arrival.setId("booking-arrival"); departure.setId("booking-departure");
-        arrival.setPromptText("Choose arrival date"); departure.setPromptText("Choose departure date");
+        // ---------- Header ----------
+        Text strong = new Text("Book a room.");
+        strong.getStyleClass().add("headline-strong");
+        Text soft = new Text(" Three quick steps and you're in.");
+        soft.getStyleClass().add("headline-soft");
+        TextFlow header = new TextFlow(strong, soft);
 
-        // Grey out dates that cannot be chosen
+        // ---------- Step 1: dates ----------
+        arrival.setId("booking-arrival");
+        departure.setId("booking-departure");
+        arrival.setPromptText("Check-in");
+        departure.setPromptText("Check-out");
+        arrival.setMaxWidth(Double.MAX_VALUE);
+        departure.setMaxWidth(Double.MAX_VALUE);
         arrival.setDayCellFactory(picker -> new DateCell() {
             @Override public void updateItem(LocalDate date, boolean empty) {
                 super.updateItem(date, empty);
@@ -59,11 +106,14 @@ public class GuestBookingPanel extends VBox {
                 setDisable(empty || date.isBefore(earliest));
             }
         });
+        VBox inBox = labelled("Check-in *", arrival);
+        VBox outBox = labelled("Check-out *", departure);
+        HBox.setHgrow(inBox, Priority.ALWAYS);
+        HBox.setHgrow(outBox, Priority.ALWAYS);
+        HBox dates = new HBox(14, inBox, outBox);
+        Node step1 = step("1", "When are you staying?", dates);
 
-        form.addRow(3, new Label("Check-in *"), arrival);
-        form.addRow(4, new Label("Check-out *"), departure);
-
-        room = new ComboBox<>();
+        // ---------- Step 2: room ----------
         room.setId("booking-room");
         room.setMaxWidth(Double.MAX_VALUE);
         room.setConverter(new StringConverter<>() {
@@ -71,63 +121,529 @@ public class GuestBookingPanel extends VBox {
             @Override public HotelData.Room fromString(String s) { return null; }
         });
         room.setButtonCell(buttonCell("Choose your dates first"));
-        form.addRow(5, new Label("Room *"), room);
+        // The combo box keeps the chosen room; customers pick with the tiles below instead.
+        room.setVisible(false);
+        room.setManaged(false);
 
-        // Whenever the dates change, list only the rooms free for those dates
-        Runnable refreshRooms = () -> {
-            room.getItems().clear();
-            room.setValue(null);
-            LocalDate in = arrival.getValue(), out = departure.getValue();
-            if (in == null || out == null || !out.isAfter(in)) {
-                room.setButtonCell(buttonCell("Choose your dates first"));
-                return;
-            }
-            room.getItems().setAll(HotelData.getAvailableRooms(in, out));
-            room.setButtonCell(buttonCell(room.getItems().isEmpty()
-                    ? "No rooms available for those dates" : "Select a room"));
-        };
-        arrival.valueProperty().addListener((obs, o, n) -> refreshRooms.run());
-        departure.valueProperty().addListener((obs, o, n) -> refreshRooms.run());
+        // Tap a type to show only that type; tap it again to show every room.
+        FlowPane typeChips = chips(new String[]{"Single", "Double", "Deluxe", "Suite"}, "type-filter", v -> {
+            typeFilter = v == null ? "All" : v;
+            rebuildTiles();
+        }, false);
+        // Same for buildings: tap one to filter, tap again to show both.
+        FlowPane buildingChips = chips(new String[]{"Garden Wing", "Sky Tower"}, "building-filter", v -> {
+            buildingFilter = v == null ? "Any building" : v;
+            rebuildTiles();
+        }, false);
+        roomCount.getStyleClass().add("summary-muted");
+        roomCount.setId("room-count");
+        roomTiles.setId("room-tiles");
+        roomTiles.setPrefWrapLength(560);
+        VBox picker = new VBox(10, typeChips, buildingChips, roomCount, roomTiles, room);
+        Node step2 = step("2", "Choose your room", picker);
 
-        CheckBox consent = new CheckBox("I agree to share my contact details with the hotel.");
+        // ---------- Step 3: details ----------
+        name.setId("booking-name");
+        email.setId("booking-email");
+        phone.setId("booking-phone");
+        name.setPromptText("Full name");
+        email.setPromptText("For reservation updates from the hotel");
+        phone.setPromptText("Optional");
+        VBox nameBox = labelled("Full name *", name);
+        VBox emailBox = labelled("Email address *", email);
+        VBox phoneBox = labelled("Phone", phone);
+        HBox.setHgrow(emailBox, Priority.ALWAYS);
+        HBox.setHgrow(phoneBox, Priority.ALWAYS);
+        HBox contact = new HBox(14, emailBox, phoneBox);
         consent.setId("booking-consent");
-        Label feedback = new Label(); feedback.setWrapText(true); feedback.setMinHeight(USE_PREF_SIZE); feedback.setId("booking-feedback");
+        consent.getStyleClass().add("apple-check");
+        consent.setWrapText(true);
+        Node step3 = step("3", "Your details", new VBox(12, nameBox, contact, consent));
 
-        Button book = Ui.button("Confirm booking  →", "review-booking", true, () -> {
-            feedback.getStyleClass().setAll("form-error");
-            if (name.getText().isBlank() || !email.getText().trim().matches("[^\\s@]+@[^\\s@]+\\.[^\\s@]+")
-                    || room.getValue() == null || arrival.getValue() == null || departure.getValue() == null
-                    || !consent.isSelected()) {
-                feedback.setText("Complete the required fields and accept the consent checkbox."); return;
-            }
-            if (!departure.getValue().isAfter(arrival.getValue())) {
-                feedback.setText("Check-out must be after check-in."); return;
-            }
-            if (arrival.getValue().isBefore(LocalDate.now())) {
-                feedback.setText("Check-in cannot be in the past."); return;
-            }
+        // ---------- Step 4: special requests (optional) ----------
+        for (String option : new String[]{"Early check-in", "Late check-out", "Extra pillows", "Extra bed",
+                "Baby crib", "High floor", "Quiet room", "Airport pick-up", "Celebrating something"}) {
+            ToggleButton chip = new ToggleButton(option);
+            chip.getStyleClass().add("filter-chip");
+            chip.setMinWidth(Region.USE_PREF_SIZE);
+            chip.setId("request-" + option.toLowerCase().replace(' ', '-'));
+            requestChips.getChildren().add(chip);
+        }
+        requestsText.setId("booking-requests");
+        requestsText.setPromptText("Anything else? e.g. arriving around 11 PM, allergic to feathers\u2026");
+        requestsText.setWrapText(true);
+        requestsText.setPrefRowCount(3);
+        requestsText.getStyleClass().add("requests-area");
+        Label requestHint = new Label("Optional. The front desk sees these when it approves your booking.");
+        requestHint.getStyleClass().add("summary-muted");
+        Node step4 = step("4", "Requests", new VBox(10, requestChips, requestsText, requestHint));
 
-            // Stores the booking in HotelData and re-checks for overlapping bookings.
-            HotelData.Reservation reservation = HotelData.createReservation(
-                    name.getText().trim(), phone.getText().trim(), email.getText().trim(),
-                    room.getValue().number, arrival.getValue().toString(), departure.getValue().toString());
-            if (reservation == null) {
-                feedback.setText("Sorry, that room was just booked for those dates, or the booking could not be saved. "
-                        + "Please choose another room.");
-                refreshRooms.run();
-                return;
-            }
-            String confirmedEmail = email.getText().trim();
-            feedback.getStyleClass().setAll("success-note");
-            feedback.setText("Booking confirmed. Your reservation ID is " + reservation.id
-                    + ". Keep it to manage your booking. Hotel updates will go to " + confirmedEmail + ".");
-            name.clear(); email.clear(); phone.clear();
-            arrival.setValue(null); departure.setValue(null);
-            consent.setSelected(false);
-            refreshRooms.run();
+        feedback.setId("booking-feedback");
+        feedback.setWrapText(true);
+        feedback.setMinHeight(USE_PREF_SIZE);
+        feedback.managedProperty().bind(feedback.textProperty().isNotEmpty());
+
+        book.setId("review-booking");
+        book.getStyleClass().add("pill-primary");
+        book.setMaxWidth(Double.MAX_VALUE);
+        book.setOnAction(e -> confirm());
+
+        VBox formCard = new VBox(22, step1, step2, step3, step4, feedback, book);
+        formCard.getStyleClass().add("apple-card");
+        HBox.setHgrow(formCard, Priority.ALWAYS);
+
+        // "Your stay" card: moving hotel lobby on top with "You're booking Room ..." over it.
+        LoginBackground lobby = new LoginBackground("/lobby.jpg", "/login-bg-1.jpg");
+        Region lobbyShade = new Region();
+        lobbyShade.getStyleClass().add("stay-hero-shade");
+        lobbyShade.setMouseTransparent(true);
+        heroEyebrow.getStyleClass().add("lobby-eyebrow");
+        heroTitle.getStyleClass().add("stay-hero-title");
+        heroSub.getStyleClass().add("stay-hero-sub");
+        heroTitle.setWrapText(true);
+        heroSub.setWrapText(true);
+        heroText.setPadding(new Insets(0, 22, 20, 22));
+        heroText.setMaxHeight(USE_PREF_SIZE);
+        StackPane.setAlignment(heroText, Pos.BOTTOM_LEFT);
+        StackPane hero = new StackPane(lobby, lobbyShade, heroText);
+        hero.setMinHeight(250);
+        hero.setPrefHeight(250);
+        hero.setMaxHeight(250);
+        Rectangle heroClip = new Rectangle();
+        heroClip.setArcWidth(44);
+        heroClip.setArcHeight(44);
+        heroClip.widthProperty().bind(hero.widthProperty());
+        heroClip.heightProperty().bind(hero.heightProperty().add(44));   // round only the top corners
+        hero.setClip(heroClip);
+        details.setPadding(new Insets(20, 24, 24, 24));
+        summary.getChildren().addAll(hero, details);
+        summary.getStyleClass().addAll("apple-card", "booking-summary");
+        summary.setPrefWidth(400);
+        summary.setMinWidth(340);
+        summary.setMaxWidth(420);
+        summary.setMaxHeight(USE_PREF_SIZE);
+
+        HBox columns = new HBox(24, formCard, summary);
+        columns.setAlignment(Pos.TOP_LEFT);
+        columns.setFillHeight(false);   // the card is only as tall as its content
+        formView = new VBox(22, header, columns);
+        stack.getChildren().add(formView);
+        getChildren().add(stack);
+
+        // ---------- Live updates ----------
+        arrival.valueProperty().addListener((obs, o, n) -> datesChanged());
+        departure.valueProperty().addListener((obs, o, n) -> datesChanged());
+        room.valueProperty().addListener((obs, o, n) -> {
+            refreshSummary();
+            highlightTiles();
+            main.previewBooking(n, arrival.getValue(), departure.getValue());
         });
-        HBox actions = new HBox(book);
-        actions.setAlignment(javafx.geometry.Pos.CENTER_RIGHT);
-        getChildren().addAll(form, consent, feedback, actions);
+        refreshSummary();
+        rebuildTiles();
+    }
+
+    // =================================================================
+    // Steps and fields
+    // =================================================================
+
+    private static Node step(String number, String title, Node content) {
+        Label badge = new Label(number);
+        badge.getStyleClass().add("step-badge");
+        badge.setMinSize(28, 28);
+        badge.setAlignment(Pos.CENTER);
+        Label heading = new Label(title);
+        heading.getStyleClass().add("step-title");
+        HBox top = new HBox(12, badge, heading);
+        top.setAlignment(Pos.CENTER_LEFT);
+        VBox box = new VBox(12, top, content);
+        VBox.setMargin(content, new Insets(0, 0, 0, 40));
+        return box;
+    }
+
+    private static VBox labelled(String caption, Node control) {
+        Label label = new Label(caption);
+        label.getStyleClass().add("field-label");
+        return new VBox(6, label, control);
+    }
+
+    private void datesChanged() {
+        HotelData.Room keep = room.getValue();
+        room.getItems().clear();
+        room.setValue(null);
+        LocalDate in = arrival.getValue(), out = departure.getValue();
+        if (in == null || out == null || !out.isAfter(in)) {
+            room.setButtonCell(buttonCell("Choose your dates first"));
+            refreshSummary();
+            rebuildTiles();
+            main.previewBooking(null, in, out);
+            if (in != null && out == null) main.sideNote("Now pick your check-out date.");
+            return;
+        }
+        room.getItems().setAll(HotelData.getAvailableRooms(in, out));
+        room.setButtonCell(buttonCell(room.getItems().isEmpty()
+                ? "No rooms available for those dates" : "Select a room"));
+        if (keep != null) {
+            for (HotelData.Room r : room.getItems()) if (r.number == keep.number) room.setValue(r);
+        }
+        rebuildTiles();
+        if (room.getValue() == null) {
+            main.previewBooking(null, in, out);
+            main.sideNote(room.getItems().isEmpty()
+                    ? "Everything is taken for those dates. Try other dates."
+                    : room.getItems().size() + " rooms are free for your dates.");
+        }
+        refreshSummary();
+    }
+
+    // =================================================================
+    // Room picker (filter chips + tiles)
+    // =================================================================
+
+    /** A row of pill-shaped filter chips; exactly one is selected. */
+    /**
+     * A row of pill-shaped filter chips. With {@code keepOne}, one chip always stays selected;
+     * without it, tapping the selected chip again clears it (and {@code onPick} receives null).
+     */
+    private static FlowPane chips(String[] values, String idPrefix, java.util.function.Consumer<String> onPick, boolean keepOne) {
+        ToggleGroup group = new ToggleGroup();
+        FlowPane row = new FlowPane(6, 6);   // wraps to a new line instead of squeezing the chips
+        row.setAlignment(Pos.CENTER_LEFT);
+        for (String v : values) {
+            ToggleButton chip = new ToggleButton(v);
+            chip.setToggleGroup(group);
+            chip.getStyleClass().add("filter-chip");
+            chip.setMinWidth(Region.USE_PREF_SIZE);   // never shorten the text to "..."
+            chip.setId(idPrefix + "-" + v.toLowerCase().replace(' ', '-'));
+            chip.setOnAction(e -> {
+                if (keepOne && !chip.isSelected()) chip.setSelected(true);   // keep one selected
+                onPick.accept(chip.isSelected() ? v : null);
+            });
+            row.getChildren().add(chip);
+        }
+        if (keepOne) ((ToggleButton) row.getChildren().get(0)).setSelected(true);
+        return row;
+    }
+
+    /** Show the free rooms that match the filters as small clickable tiles, cheapest first. */
+    private void rebuildTiles() {
+        roomTiles.getChildren().clear();
+        if (room.getItems().isEmpty()) {
+            boolean datesReady = arrival.getValue() != null && departure.getValue() != null
+                    && departure.getValue().isAfter(arrival.getValue());
+            roomCount.setText(datesReady ? "No rooms are free for those dates. Try other dates."
+                    : "Choose your dates first to see the free rooms.");
+            return;
+        }
+        java.util.List<HotelData.Room> shown = new java.util.ArrayList<>();
+        for (HotelData.Room r : room.getItems()) {
+            if (!typeFilter.equals("All") && !r.type.equals(typeFilter)) continue;
+            if (!buildingFilter.equals("Any building") && !r.building().equals(buildingFilter)) continue;
+            shown.add(r);
+        }
+        shown.sort(java.util.Comparator.comparingDouble((HotelData.Room r) -> r.rate).thenComparingInt(r -> r.number));
+        roomCount.setText(shown.isEmpty()
+                ? "No free rooms match those filters."
+                : shown.size() + (shown.size() == 1 ? " room" : " rooms") + " free · tap one to choose it");
+        int i = 0;
+        for (HotelData.Room r : shown) {
+            Node tile = roomTile(r);
+            roomTiles.getChildren().add(tile);
+            tile.setOpacity(0);
+            tile.setScaleX(0.92);
+            tile.setScaleY(0.92);
+            FadeTransition f = new FadeTransition(Duration.millis(260), tile);
+            f.setToValue(1);
+            ScaleTransition g = new ScaleTransition(Duration.millis(300), tile);
+            g.setToX(1);
+            g.setToY(1);
+            ParallelTransition both = new ParallelTransition(f, g);
+            both.setDelay(Duration.millis(25L * Math.min(i++, 12)));
+            both.play();
+        }
+        highlightTiles();
+    }
+
+    private Node roomTile(HotelData.Room r) {
+        Label number = new Label("Room " + r.number);
+        number.getStyleClass().add("tile-room");
+        Label kind = new Label(r.type);
+        kind.getStyleClass().add("room-kind");
+        Label where = new Label(r.building() + " \u00b7 Floor " + r.floor());
+        where.getStyleClass().add("tile-where");
+        Label price = new Label(Ui.money(r.rate));
+        price.getStyleClass().add("tile-price");
+        Label per = new Label(" / night");
+        per.getStyleClass().add("room-per");
+        HBox priceRow = new HBox(price, per);
+        priceRow.setAlignment(Pos.BASELINE_LEFT);
+        VBox tile = new VBox(2, kind, number, where, priceRow);
+        VBox.setMargin(priceRow, new Insets(6, 0, 0, 0));
+        tile.getStyleClass().add("room-pick");
+        tile.setUserData(r.number);
+        tile.setId("pick-room-" + r.number);
+        tile.setPrefWidth(172);
+        tile.setOnMouseClicked(e -> room.setValue(r));
+        ScaleTransition lift = new ScaleTransition(Duration.millis(160), tile);
+        tile.setOnMouseEntered(e -> { lift.stop(); lift.setToX(1.04); lift.setToY(1.04); lift.playFromStart(); });
+        tile.setOnMouseExited(e -> { lift.stop(); lift.setToX(1); lift.setToY(1); lift.playFromStart(); });
+        return tile;
+    }
+
+    private void highlightTiles() {
+        HotelData.Room chosen = room.getValue();
+        for (Node n : roomTiles.getChildren()) {
+            n.getStyleClass().remove("selected");
+            if (chosen != null && Integer.valueOf(chosen.number).equals(n.getUserData())) n.getStyleClass().add("selected");
+        }
+    }
+
+    // =================================================================
+    // Summary card (right)
+    // =================================================================
+
+    private void refreshSummary() {
+        HotelData.Room r = room.getValue();
+        LocalDate in = arrival.getValue(), out = departure.getValue();
+        long nights = (in != null && out != null && out.isAfter(in)) ? ChronoUnit.DAYS.between(in, out) : 0;
+
+        // ---- Text over the moving lobby ----
+        if (r == null) {
+            setHero("Your stay", "Your stay starts here",
+                    nights > 0 ? nights + (nights == 1 ? " night" : " nights") + " \u00b7 now choose a room" : "Pick your dates and a room.");
+        } else {
+            setHero("You're booking", "Room " + r.number, r.type + "  \u00b7  " + r.location());
+        }
+
+        // ---- Details under the lobby ----
+        details.getChildren().clear();
+        if (r == null) {
+            Label empty = new Label(nights > 0
+                    ? "Choose a room in step 2 to see what's included and the price."
+                    : "Your room, what's included and the total will appear here as you choose.");
+            empty.getStyleClass().add("summary-muted");
+            empty.setWrapText(true);
+            empty.setMinHeight(USE_PREF_SIZE);
+            details.getChildren().add(empty);
+            if (nights > 0) details.getChildren().add(line("Dates", Receipt.day(in.toString()) + " \u2192 "
+                    + Receipt.day(out.toString())));
+            book.setText("Request booking");
+            return;
+        }
+
+        Label roomName = new Label("Room " + r.number);
+        roomName.setId("summary-room");
+        roomName.setManaged(false);
+        roomName.setVisible(false);
+
+        // What's included
+        Label incTitle = new Label("What's included");
+        incTitle.getStyleClass().add("summary-section");
+        FlowPane perks = new FlowPane(6, 6);
+        for (String perk : r.perks()) {
+            Label chip = new Label(perk);
+            chip.setGraphic(RoomDetailsDrawer.icon(RoomDetailsDrawer.PERK_ICONS.get(perk), "perk-icon", 0.55));
+            chip.setGraphicTextGap(5);
+            chip.getStyleClass().add("receipt-perk");
+            Tooltip.install(chip, new Tooltip(HotelData.perkDetail(perk)));
+            perks.getChildren().add(chip);
+        }
+
+        // Price
+        Label priceTitle = new Label("Price");
+        priceTitle.getStyleClass().add("summary-section");
+        VBox price = new VBox(6);
+        if (nights > 0) {
+            price.getChildren().addAll(
+                    line("Dates", Receipt.day(in.toString()) + " \u2192 " + Receipt.day(out.toString())),
+                    line(Ui.money(r.rate) + " \u00d7 " + nights + (nights == 1 ? " night" : " nights"), Ui.money(r.rate * nights)));
+            Label totalLabel = new Label("Total");
+            totalLabel.getStyleClass().add("summary-total-label");
+            Label total = new Label(Ui.money(r.rate * nights));
+            total.getStyleClass().add("summary-total");
+            total.setId("summary-total");
+            Region g = new Region();
+            HBox.setHgrow(g, Priority.ALWAYS);
+            HBox totalRow = new HBox(totalLabel, g, total);
+            totalRow.setAlignment(Pos.BASELINE_LEFT);
+            Label pay = new Label("Nothing to pay now. After the front desk approves, pay online or at the desk.");
+            pay.getStyleClass().add("summary-muted");
+            price.getChildren().addAll(totalRow, pay);
+            book.setText("Request booking  \u00b7  " + Ui.money(r.rate * nights));
+        } else {
+            price.getChildren().add(line("Per night", Ui.money(r.rate)));
+            book.setText("Request booking");
+        }
+
+        details.getChildren().addAll(roomName, incTitle, perks, divider(), priceTitle, price);
+        details.setOpacity(0.3);
+        FadeTransition fade = new FadeTransition(Duration.millis(300), details);
+        fade.setToValue(1);
+        fade.play();
+    }
+
+    /** Update the text on the moving lobby; slides in when the room changes. */
+    private void setHero(String eyebrowText, String titleText, String subText) {
+        boolean changed = !titleText.equals(heroTitle.getText());
+        heroEyebrow.setText(eyebrowText.toUpperCase());
+        heroTitle.setText(titleText);
+        heroSub.setText(subText);
+        if (changed) {
+            heroText.setOpacity(0);
+            heroText.setTranslateY(14);
+            FadeTransition f = new FadeTransition(Duration.millis(350), heroText);
+            f.setToValue(1);
+            TranslateTransition t = new TranslateTransition(Duration.millis(450), heroText);
+            t.setToY(0);
+            t.setInterpolator(Interpolator.SPLINE(0.2, 0.9, 0.2, 1));
+            new ParallelTransition(f, t).play();
+        }
+    }
+
+    private static HBox line(String label, String value) {
+        Label l = new Label(label);
+        l.getStyleClass().add("summary-label");
+        Label v = new Label(value);
+        v.getStyleClass().add("summary-value");
+        Region g = new Region();
+        HBox.setHgrow(g, Priority.ALWAYS);
+        HBox row = new HBox(8, l, g, v);
+        row.setAlignment(Pos.CENTER_LEFT);
+        return row;
+    }
+
+    private static Region divider() {
+        Region r = new Region();
+        r.getStyleClass().add("drawer-line");
+        r.setMinHeight(1);
+        r.setPrefHeight(1);
+        return r;
+    }
+
+    // =================================================================
+    // Confirm, receipt
+    // =================================================================
+
+    private void confirm() {
+        feedback.getStyleClass().setAll("form-error");
+        if (name.getText().isBlank() || !email.getText().trim().matches("[^\\s@]+@[^\\s@]+\\.[^\\s@]+")
+                || room.getValue() == null || arrival.getValue() == null || departure.getValue() == null
+                || !consent.isSelected()) {
+            feedback.setText("Complete the required fields and accept the consent checkbox.");
+            main.sideNote("Almost there! A few required fields are still empty.");
+            shake(book);
+            return;
+        }
+        if (!departure.getValue().isAfter(arrival.getValue())) {
+            feedback.setText("Check-out must be after check-in.");
+            return;
+        }
+        if (arrival.getValue().isBefore(LocalDate.now())) {
+            feedback.setText("Check-in cannot be in the past.");
+            return;
+        }
+
+        // Stores the booking in HotelData and re-checks for overlapping bookings.
+        HotelData.Reservation reservation = HotelData.createReservation(
+                name.getText().trim(), phone.getText().trim(), email.getText().trim(),
+                room.getValue().number, arrival.getValue().toString(), departure.getValue().toString());
+        if (reservation == null) {
+            feedback.setText("Sorry, that room was just booked for those dates, or the booking could not be saved. "
+                    + "Please choose another room.");
+            datesChanged();
+            return;
+        }
+        reservation.account = main.getSignedInUser();
+        reservation.approved = false;          // the front desk approves customer requests
+        reservation.requests = collectRequests();
+        DataStore.save();
+        feedback.getStyleClass().setAll("success-note");
+        feedback.setText("Booking request sent. Your reservation ID is " + reservation.id + ".");
+        showReceipt(reservation);
+        main.showBooked(reservation);
+    }
+
+    private String collectRequests() {
+        java.util.List<String> parts = new java.util.ArrayList<>();
+        for (Node n : requestChips.getChildren()) {
+            if (n instanceof ToggleButton t && t.isSelected()) parts.add(t.getText());
+        }
+        String extra = requestsText.getText() == null ? "" : requestsText.getText().trim();
+        if (!extra.isEmpty()) parts.add(extra);
+        return String.join(" \u00b7 ", parts);
+    }
+
+    private void showReceipt(HotelData.Reservation reservation) {
+        Node tick = Receipt.successTick();
+        Label done = new Label("Request sent!");
+        done.getStyleClass().add("receipt-done");
+        Label sub = new Label("Reservation #" + reservation.id + " is waiting for the front desk to approve it. "
+                + "Once approved, you can pay from this receipt in your History.");
+        sub.getStyleClass().add("summary-muted");
+        sub.setWrapText(true);
+        sub.setMaxWidth(560);
+        StackPane card = Receipt.live(reservation);
+
+        Button save = new Button("Save receipt");
+        save.setId("receipt-save");
+        save.getStyleClass().add("pill-primary-small");
+        save.setOnAction(e -> Receipt.save(this, reservation));
+        Button print = new Button("Print");
+        print.setId("receipt-print");
+        print.getStyleClass().add("pill-outline");
+        print.setOnAction(e -> Receipt.print(this, card));
+        Button history = new Button("View history ›");
+        history.getStyleClass().add("pill-link");
+        history.setOnAction(e -> main.showPage("MyBooking"));
+        Button another = new Button("Book another room ›");
+        another.setId("book-another");
+        another.getStyleClass().add("pill-link");
+        another.setOnAction(e -> { resetForm(); showForm(); });
+        HBox actions = new HBox(12, save, print, history, another);
+        actions.setAlignment(Pos.CENTER);
+
+        VBox receiptView = new VBox(14, tick, done, sub, card, actions);
+        receiptView.setAlignment(Pos.TOP_CENTER);
+        receiptView.setId("receipt-view");
+        stack.getChildren().setAll(receiptView);
+
+        card.setOpacity(0);
+        card.setTranslateY(40);
+        FadeTransition f = new FadeTransition(Duration.millis(500), card);
+        f.setToValue(1);
+        TranslateTransition t = new TranslateTransition(Duration.millis(650), card);
+        t.setToY(0);
+        t.setInterpolator(Interpolator.SPLINE(0.2, 0.9, 0.2, 1));
+        ParallelTransition in = new ParallelTransition(f, t);
+        in.setDelay(Duration.millis(250));
+        in.play();
+    }
+
+    private void showForm() {
+        if (!stack.getChildren().contains(formView)) stack.getChildren().setAll(formView);
+    }
+
+    private void resetForm() {
+        name.clear();
+        email.clear();
+        phone.clear();
+        arrival.setValue(null);
+        departure.setValue(null);
+        consent.setSelected(false);
+        requestsText.clear();
+        for (Node n : requestChips.getChildren()) if (n instanceof ToggleButton t) t.setSelected(false);
+        feedback.setText("");
+        refreshSummary();
+        rebuildTiles();
+        main.previewBooking(null, null, null);
+    }
+
+    private static void shake(Node n) {
+        TranslateTransition shake = new TranslateTransition(Duration.millis(60), n);
+        shake.setFromX(0);
+        shake.setByX(8);
+        shake.setAutoReverse(true);
+        shake.setCycleCount(6);
+        shake.setOnFinished(e -> n.setTranslateX(0));
+        shake.play();
     }
 }

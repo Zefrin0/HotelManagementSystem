@@ -16,16 +16,40 @@ public class ReservationsPanel extends VBox {
         table.getColumns().add(Ui.column("Check-in", 120, r -> r.checkIn));
         table.getColumns().add(Ui.column("Check-out", 120, r -> r.checkOut));
         table.getColumns().add(Ui.statusColumn("Status", 130, r -> r.status));
+        table.getColumns().add(Ui.column("Approval", 130, r -> r.approved ? "Approved" : "Pending approval"));
+        table.getColumns().add(Ui.column("Requests", 200, r -> r.requests == null || r.requests.isBlank() ? "\u2014" : r.requests));
 
         Button book = Ui.button("Book Reservation", "book-reservation", true, this::bookReservation);
         Button edit = Ui.button("Update / Extend Stay", "extend-stay", false, this::editReservation);
         Button cancel = Ui.button("Cancel Selected", "cancel-reservation", false, this::cancelReservation);
-        getChildren().addAll(table, new HBox(10, book, edit, cancel));
+        Button approve = Ui.button("Approve Request", "approve-reservation", false, this::approveReservation);
+        getChildren().addAll(table, new HBox(10, book, approve, edit, cancel));
         refreshTable();
     }
 
     public void refreshTable() {
         Ui.refresh(table, HotelData.reservations);
+    }
+
+    /** Approve a customer's booking request; the guest can then pay from their receipt. */
+    private void approveReservation() {
+        HotelData.Reservation r = table.getSelectionModel().getSelectedItem();
+        if (r == null) {
+            Ui.message(this, "Select a reservation first.");
+            return;
+        }
+        if (r.approved) {
+            Ui.message(this, "Reservation #" + r.id + " is already approved.");
+            return;
+        }
+        if (r.status.equals("Cancelled")) {
+            Ui.message(this, "Reservation #" + r.id + " was cancelled.");
+            return;
+        }
+        r.approved = true;
+        DataStore.save();
+        refreshTable();
+        Ui.message(this, "Reservation #" + r.id + " approved. The guest can now pay online from their receipt.");
     }
 
     private void bookReservation() {

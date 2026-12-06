@@ -5,7 +5,8 @@ import java.time.temporal.ChronoUnit;
 
 public class HotelData {
 
-    public static class Room {
+    public static class Room implements java.io.Serializable {
+        private static final long serialVersionUID = 1L;
         int number;
         String type;
         double rate;
@@ -17,9 +18,85 @@ public class HotelData {
             this.rate = rate;
             this.status = status;
         }
+
+        /** Floor = the hundreds digit(s) of the room number, e.g. 503 is on floor 5. */
+        int floor() {
+            return Math.max(1, number / 100);
+        }
+
+        /** Floors 1-4 are the Garden Wing; floor 5 and up are the Sky Tower. */
+        String building() {
+            return floor() >= 5 ? "Sky Tower" : "Garden Wing";
+        }
+
+        String location() {
+            return building() + " \u00b7 Floor " + floor();
+        }
+
+        /** What guests get while staying in this room (see {@link HotelData#perksFor}). */
+        java.util.List<String> perks() {
+            return perksFor(this);
+        }
     }
 
-    public static class Reservation {
+    // ---------- Room perks ----------
+    // Names here must match the icons in RoomDetailsDrawer. Edit freely to suit your hotel.
+    public static final String WIFI = "Free Wi-Fi";
+    public static final String AIRCON = "Air conditioning";
+    public static final String TV = "Smart TV";
+    public static final String HOUSEKEEPING = "Daily housekeeping";
+    public static final String POOL = "Swimming pool access";
+    public static final String BREAKFAST = "Breakfast buffet";
+    public static final String GYM = "Fitness gym";
+    public static final String MINIBAR = "Minibar";
+    public static final String BATHTUB = "Bathtub";
+    public static final String LOUNGE = "Separate living area";
+    public static final String SPA = "Spa voucher";
+    public static final String LATE_CHECKOUT = "Late check-out (2:00 PM)";
+    public static final String PICKUP = "Airport pick-up";
+    public static final String CITY_VIEW = "City view";
+    public static final String GARDEN_VIEW = "Garden view";
+    public static final String PARKING = "Free parking";
+
+    /** Short explanation shown under each perk. */
+    public static String perkDetail(String perk) {
+        return switch (perk) {
+            case WIFI -> "Fast internet in your room and around the hotel.";
+            case AIRCON -> "Individually controlled cooling.";
+            case TV -> "Streaming apps and local channels.";
+            case HOUSEKEEPING -> "Fresh towels and a tidy room every day.";
+            case POOL -> "Open 6:00 AM \u2013 10:00 PM, towels provided.";
+            case BREAKFAST -> "Daily buffet, 6:30 \u2013 10:00 AM, for every guest in the room.";
+            case GYM -> "24-hour access with cardio and weights.";
+            case MINIBAR -> "Drinks and snacks, restocked daily.";
+            case BATHTUB -> "Deep soaking tub with bath amenities.";
+            case LOUNGE -> "A separate sofa area for relaxing or working.";
+            case SPA -> "One complimentary massage per stay.";
+            case LATE_CHECKOUT -> "Stay until 2:00 PM on your last day.";
+            case PICKUP -> "Free ride from the airport when you arrive.";
+            case CITY_VIEW -> "Upper-floor view over the city.";
+            case GARDEN_VIEW -> "Looks out over the garden and pool.";
+            case PARKING -> "One free parking slot during your stay.";
+            default -> "";
+        };
+    }
+
+    /** Perks grow with the room type; each building adds its own view. */
+    public static java.util.List<String> perksFor(Room room) {
+        java.util.List<String> perks = new java.util.ArrayList<>(
+                java.util.List.of(WIFI, AIRCON, TV, HOUSEKEEPING, POOL, PARKING));
+        switch (room.type) {
+            case "Double" -> perks.addAll(java.util.List.of(BREAKFAST));
+            case "Deluxe" -> perks.addAll(java.util.List.of(BREAKFAST, GYM, MINIBAR, BATHTUB));
+            case "Suite" -> perks.addAll(java.util.List.of(BREAKFAST, GYM, MINIBAR, BATHTUB, LOUNGE, SPA, LATE_CHECKOUT, PICKUP));
+            default -> { }
+        }
+        perks.add(room.floor() >= 5 ? CITY_VIEW : GARDEN_VIEW);
+        return perks;
+    }
+
+    public static class Reservation implements java.io.Serializable {
+        private static final long serialVersionUID = 1L;
         int id;
         String guest;
         String contact;
@@ -31,6 +108,15 @@ public class HotelData {
         double payment;
         double fine;
         double ratePerNight;
+        /** Username of the customer account that made the booking ("" for front-desk bookings). */
+        String account = "";
+        /** Customer bookings wait for the front desk to approve them; staff bookings are approved at once. */
+        boolean approved = true;
+        /** Special requests from step 4 of Book a Room (extra pillows, early check-in, ...). */
+        String requests = "";
+        /** How the guest paid online, e.g. "Card ending 4242" (never the full card number). */
+        String paymentMethod = "";
+        String paidAt = "";
 
         // Original constructor retained for compatibility
         Reservation(int id, String guest, String contact, int roomNumber,
@@ -61,11 +147,103 @@ public class HotelData {
     public static int nextReservationId = 1001;
 
     static {
+        // Garden Wing (floors 1-2)
         rooms.add(new Room(101, "Single", 1500, "Available"));
         rooms.add(new Room(102, "Double", 2000, "Available"));
         rooms.add(new Room(103, "Deluxe", 3500, "Available"));
         rooms.add(new Room(104, "Suite", 5000, "Available"));
         rooms.add(new Room(105, "Single", 1500, "Available"));
+        rooms.add(new Room(106, "Double", 2000, "Available"));
+        rooms.add(new Room(201, "Single", 1500, "Available"));
+        rooms.add(new Room(202, "Double", 2000, "Available"));
+        rooms.add(new Room(203, "Deluxe", 3500, "Available"));
+        rooms.add(new Room(204, "Double", 2000, "Available"));
+        rooms.add(new Room(205, "Single", 1500, "Maintenance"));
+        // Sky Tower (floors 5-7): city views, slightly higher rates
+        rooms.add(new Room(501, "Single", 1800, "Available"));
+        rooms.add(new Room(502, "Double", 2400, "Available"));
+        rooms.add(new Room(503, "Deluxe", 3900, "Available"));
+        rooms.add(new Room(504, "Double", 2400, "Available"));
+        rooms.add(new Room(601, "Deluxe", 3900, "Available"));
+        rooms.add(new Room(602, "Suite", 5500, "Available"));
+        rooms.add(new Room(603, "Double", 2400, "Available"));
+        rooms.add(new Room(604, "Deluxe", 3900, "Available"));
+        rooms.add(new Room(701, "Suite", 6500, "Available"));
+        rooms.add(new Room(702, "Suite", 6500, "Available"));
+    }
+
+    // ---------- Sample history for the admin reports ----------
+
+    /** Ids from here up are sample past stays (so they can be recognised and not added twice). */
+    public static final int HISTORY_FIRST_ID = 6001;
+    /** The earlier, much bigger sample history used ids 5001-6000; it is removed on start. */
+    private static final int OLD_HISTORY_FIRST_ID = 5001;
+
+    /**
+     * Adds a small sample history: six one-night stays earlier this year, paid in full,
+     * worth ₱10,000 altogether (so the yearly charts in Reports have a few points).
+     * Skipped in tests and when the history is already there (for example after loading saved data).
+     */
+    public static void ensureSampleHistory() {
+        if (Boolean.getBoolean("hotel.noPersist") || rooms.isEmpty()) return;
+        // Remove the old ~₱547k sample history if it was saved earlier.
+        reservations.removeIf(r -> r.id >= OLD_HISTORY_FIRST_ID && r.id < HISTORY_FIRST_ID);
+        for (Reservation r : reservations) if (r.id >= HISTORY_FIRST_ID) return;
+
+        LocalDate today = LocalDate.now();
+        // {month, day, room number, guest} -> rates: Single 1,500 / Double 2,000. Total = 10,000.
+        Object[][] stays = {
+                {1, 14, 101, "Maria Santos"},
+                {3, 8, 102, "Jose Reyes"},
+                {5, 20, 105, "Ana Cruz"},
+                {7, 11, 201, "Mark Bautista"},
+                {9, 5, 202, "Liza Garcia"},
+                {11, 17, 501, "Paolo Mendoza"}};
+        int id = HISTORY_FIRST_ID;
+        for (Object[] stay : stays) {
+            int month = (int) stay[0];
+            LocalDate in = LocalDate.of(today.getYear(), month, (int) stay[1]);
+            if (!in.plusDays(1).isBefore(today)) continue;   // only stays that are already over
+            Room room = findRoom((int) stay[2]);
+            if (room == null) continue;
+            String name = (String) stay[3];
+            double rate = room.type.equals("Double") ? 2000 : 1500;   // keeps the total at exactly ₱10,000
+            Reservation r = new Reservation(id++, name, "0917 000 00" + String.format("%02d", id % 100),
+                    name.toLowerCase().replace(' ', '.') + "@example.com", room.number,
+                    in.toString(), in.plusDays(1).toString(), rate);
+            r.status = "Checked Out";
+            r.payment = rate;
+            r.paymentMethod = "Cash at the front desk";
+            reservations.add(r);
+        }
+    }
+
+    /**
+     * Year figures for Reports: [paid revenue, bookings, nights, cancellations, booking value].
+     * Booking value = what the non-cancelled bookings are worth (rate x nights + fines), paid or not.
+     */
+    public static double[] yearSummary(int year) {
+        double revenue = 0, booked = 0;
+        int bookings = 0, cancelled = 0;
+        long nights = 0;
+        for (Reservation r : reservations) {
+            LocalDate in;
+            try {
+                in = LocalDate.parse(r.checkIn);
+            } catch (Exception ex) {
+                continue;
+            }
+            if (in.getYear() != year) continue;
+            if (r.status.equalsIgnoreCase("Cancelled")) {
+                cancelled++;
+                continue;
+            }
+            bookings++;
+            revenue += r.payment;
+            booked += getTotalBill(r.id);
+            nights += Math.max(0, ChronoUnit.DAYS.between(in, LocalDate.parse(r.checkOut)));
+        }
+        return new double[]{revenue, bookings, nights, cancelled, booked};
     }
 
     public static Room findRoom(int number) {
@@ -187,6 +365,16 @@ public class HotelData {
         } catch (Exception ex) {
             return null;
         }
+    }
+
+    /** Every booking made by a customer account, newest first (used by the History page). */
+    public static ArrayList<Reservation> bookingsForAccount(String account) {
+        ArrayList<Reservation> list = new ArrayList<>();
+        if (account == null || account.isBlank()) return list;
+        for (Reservation reservation : reservations) {
+            if (account.equalsIgnoreCase(reservation.account)) list.add(0, reservation);
+        }
+        return list;
     }
 
     // 3. Finds a reservation using its ID and email

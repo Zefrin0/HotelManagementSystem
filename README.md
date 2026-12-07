@@ -4,6 +4,14 @@
 
 This project uses **JavaFX** for every application screen. The previous Swing screens have been replaced so the application does not mix Swing and JavaFX.
 
+## Project layout
+
+- `src/main/java` — Java application sources, kept in one package because screens share package-level data and helpers
+- `src/test/java` — automated tests
+- `resources` — stylesheets and images
+- `database` — SQL schema
+- `data` — local saved hotel data created while the app runs
+
 ## Features
 
 ### Customer
@@ -97,10 +105,6 @@ The floor comes from the room number (503 is on floor 5). Floors 5 and up are th
 
 **Try it:** sign in as `customer` and book a room. Sign out, sign in as `receptionist`, open Reservations, select the booking and click Approve Request. Sign in as `customer` again, open History, and click "Receipt · Pay".
 
-### Chat with the front desk
-
-Customer pages have a round chat button in the bottom-right corner, like Messenger. The Help icon opens it too. It has message bubbles, a typing indicator, quick-reply buttons and a text box. Replies come from a simple built-in assistant that answers questions about check-in times, room prices, booking and changing or cancelling. Anything else gets a "the front desk will get back to you" reply. To change the answers, edit `answer(...)` in `ChatWidget.java`.
-
 ### Light and dark mode
 
 The sun/moon button in the top bar switches modes with a crossfade. The choice is remembered on that computer. Staff pages keep their usual look.
@@ -152,16 +156,6 @@ Every time-off request keeps a permanent record. Each line shows when, who, and 
 - **Last 6 months:** two mini graphs, bookings and booking value. The line is green when going up and red when going down, and each shows this month's figure and ▲/▼ % versus last month.
 - **Team:** the hotel staff with name, job, shift and hours, and whether each person is **On duty** (green), **Off duty** (gray) or **On leave** (orange), worked out from their shift and the current time. Filter with All / On duty / Off duty / On leave. **Administrators** can change anyone's status from the small menu on their status (On duty, Off duty, On leave, or Automatic (by shift)). Hand-set statuses are marked "Set by admin" and are saved. Receptionists can see the statuses but not change them. The team is sample data in `StaffData.java`; edit it to use your own.
 
-### Staff assistant (chat)
-
-Staff pages have a round chat button in the bottom-right corner ("Hotel Assistant"). You can type or tap a suggestion:
-- **Find employees** by name or job: "find Carla", "search housekeeping", "who is the chef". It shows each person's job, shift and hours, and whether they are on duty.
-- **Who's on duty / off duty / on leave?**
-- **Revenue (administrators only):** "november revenue", "revenue last month", "revenue this month", "revenue march 2025", "revenue this year", "revenue 2026". Month answers include the number of bookings, the change versus the month before, and whether it was a HIGH, LOW or average month compared with that year's monthly average. Year answers include the best and lowest months and the change versus the previous year.
-- **Pending requests, arrivals today, departures today, rooms.**
-
-The answers come from `StaffAssistant.java` (the app's own data, no internet).
-
 ### Admin reports
 
 **Reports** (administrators) has a year picker (‹ 2026 ›) and shows:
@@ -170,7 +164,7 @@ The answers come from `StaffAssistant.java` (the app's own data, no internet).
 - A **bookings by month** area chart (hover a point for exact figures).
 - A **revenue by room type** donut, a **rooms right now** donut, the **top 5 rooms** by revenue with bars, and the original "at a glance" figures.
 
-To give the charts a few points, the app adds a small **sample history**: six one-night stays earlier this year (January, March, May, July, September and November), paid in full and worth **₱10,000** altogether. They have reservation numbers 6001 and up, and are not added when the automated tests run. The earlier, much bigger sample history (numbers 5001 and up) is removed automatically. To remove the sample stays, close the app, delete the `data` folder, and delete the `HotelData.ensureSampleHistory();` line in `Main.java`.
+To give the charts a few points, the app adds a small **sample history**: six one-night stays earlier this year (January, March, May, July, September and November), paid in full and worth **₱10,000** altogether. They have reservation numbers 6001 and up, and are not added when the automated tests run. The earlier, much bigger sample history (numbers 5001 and up) is removed automatically. To remove the sample stays, close the app, delete the `data` folder, and delete the `HotelData.ensureSampleHistory();` line in `src/main/java/Main.java`.
 
 ### Changing room status
 
@@ -350,11 +344,6 @@ Customers and staff sign in on the same form. There is no role picker: the syste
 - In **Messages › Customers**, an open customer chat has a red **End & reset chat** button. The customer goes back to the automatic helper (their chat says the front desk ended it) and can ask for a receptionist again.
 - The old conversation is kept: the admin's Customers tab has a small **↺ n** button with the ended chats (read only, tagged "Ended", with who ended it and when). Receptionists can reset but don't see the history. Each reset is written to the Activity record.
 
-### Search buttons and the staff chat assistant
-- Every **Search** button (Accounts, Records, team list, activity history, info windows) now uses the same readable teal style.
-- The hotel assistant chat (admin, receptionist, staff) knows the newer features: **This month** (bookings, total, paid, still to pay, cancelled), **Cancelled this month** (names and cancelled amounts), **Payments this month**, **Time off** (waiting and approved), **Customers waiting** for a receptionist, **Group chats**, and **Accounts** (admin). Quick-reply chips are set per role.
-- Admin: next to the red **Records** button there is now a red **Reservations** button (shown on Reports, Reservations and Records). It opens the same Reservations page as the front desk (filters, search, approve, update, cancel with the new cancel window).
-
 ### Blocking accounts
 - Admin › Accounts: every account (except your own) has **Block** / **Unblock**. Blocked accounts get a red "Blocked" tag and their own "Blocked" list and counter.
 - A blocked person who signs in with the right password sees "This account is blocked" and the customer service number +63 12-1234-567-8910. Forgot password is also refused for them.
@@ -389,7 +378,6 @@ Roster changes, target changes and request decisions go into the Activity record
 - **Manager:** ⌄ › Feedback. Guest feedback and staff feedback, both anonymous.
 - **Admin:** ⌄ › Feedback. Guest feedback **with the guest's name and username**, and staff feedback (still anonymous).
 - Stats: average rating, totals, new, happy and unhappy. Filters: All / New / Seen / Resolved, plus search.
-- **Chat bots:** the customer assistant explains how to give feedback ("Give feedback" chip). The staff assistant answers "feedback" with averages and the latest guest feedback, using the same name rules.
 - **Messages › Feedback tab** (receptionist, manager, admin): feedback shows like a chat list, with a "Guest" or "Staff" tag, stars, a preview and a "New" badge. The tab shows how many are new. Click one to read it, reply to guests and mark it Seen or Resolved. The same name rules apply: only the admin sees guest names, and staff feedback is anonymous for everyone.
 - Feedback is split into two groups: **Customers** and **Staff** (receptionists count as staff and send theirs the same way). In Messages › Feedback the list has a CUSTOMERS section and a STAFF section, each with a count. Feedback cards are more compact.
 

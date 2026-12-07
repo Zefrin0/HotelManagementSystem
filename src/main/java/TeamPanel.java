@@ -234,11 +234,8 @@ public class TeamPanel extends VBox {
             count.getStyleClass().add("summary-muted");
             Region g = new Region();
             HBox.setHgrow(g, Priority.ALWAYS);
-            Button chat = new Button("Group chat  ›");
-            chat.getStyleClass().add("pill-link");
             String dept = e.getKey();
-            chat.setOnAction(ev -> main.openConversation(dept));
-            HBox head = new HBox(10, new VBox(2, name, count), g, chat);
+            HBox head = new HBox(10, new VBox(2, name, count), g);
             head.setAlignment(Pos.CENTER_LEFT);
 
             VBox rows = new VBox(2);
@@ -260,12 +257,7 @@ public class TeamPanel extends VBox {
     /** Same row as on the Dashboard (status menu, Set day off), plus a Message button. */
     private Node memberRow(StaffData.Staff s, LocalTime now) {
         Dashboard dash = main.dashboard();
-        Button message = new Button("Message");
-        message.getStyleClass().add("pill-outline");
-        message.setMinWidth(Region.USE_PREF_SIZE);
-        message.setOnAction(e -> main.openConversation(MessageStore.dm(adminName(), s.name())));
         if (dash != null && dash.staffRowFor(s) instanceof HBox row) {
-            row.getChildren().add(message);
             row.setId("team-member-" + s.name().toLowerCase().replace(' ', '-'));
             return row;
         }
@@ -278,7 +270,7 @@ public class TeamPanel extends VBox {
         String status = s.status(now);
         Label pill = new Label(status);
         pill.getStyleClass().addAll("staff-status", tone(status));
-        HBox row = new HBox(14, face(s.name(), 40), who, pill, message);
+        HBox row = new HBox(14, face(s.name(), 40), who, pill);
         row.setAlignment(Pos.CENTER_LEFT);
         row.getStyleClass().add("staff-row");
         return row;

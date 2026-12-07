@@ -254,6 +254,8 @@ public class GuestBookingPanel extends VBox {
         roomCount.setId("room-count");
         roomTiles.setId("room-tiles");
         roomTiles.setPrefWrapLength(560);
+        roomTiles.setMaxWidth(580);
+        roomTiles.setAlignment(Pos.TOP_LEFT);
         filterRows.add(typeChips);
         filterRows.add(buildingChips);
         VBox picker = new VBox(10, typeChips, buildingChips, roomCount, roomTiles, room);
@@ -580,6 +582,11 @@ public class GuestBookingPanel extends VBox {
         tile.setUserData(r.number);
         tile.setId("pick-room-" + r.number);
         tile.setPrefWidth(172);
+        tile.setMinWidth(172);
+        tile.setMaxWidth(172);
+        tile.setMinHeight(96);
+        tile.setPrefHeight(96);
+        tile.setMaxHeight(96);
         tile.setOnMouseClicked(e -> room.setValue(r));
         ScaleTransition lift = new ScaleTransition(Duration.millis(160), tile);
         tile.setOnMouseEntered(e -> { lift.stop(); lift.setToX(1.04); lift.setToY(1.04); lift.playFromStart(); });

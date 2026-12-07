@@ -71,8 +71,7 @@ public class GuestHomePanel extends VBox {
                 navIcon(ICON_STAR, "Deluxe", "nav-deluxe", () -> filterAndScroll("Deluxe")),
                 navIcon(ICON_CROWN, "Suite", "nav-suite", () -> filterAndScroll("Suite")),
                 navIcon(ICON_CALENDAR, "Book a room", "nav-icon-book", () -> main.bookRoom(arrival.getValue(), departure.getValue(), 0)),
-                navIcon(ICON_TICKET, "History", "nav-icon-manage", () -> main.showPage("MyBooking")),
-                navIcon(ICON_PHONE, "Help", "nav-help", main::openChat));
+                navIcon(ICON_TICKET, "History", "nav-icon-manage", () -> main.showPage("MyBooking")));
         iconRow.getStyleClass().add("icon-row");
         iconRow.setAlignment(Pos.CENTER);
 

@@ -2812,3 +2812,8 @@
 .chat-tabs .toggle-button.filter-chip {
     -fx-font-size: 11.5px; -fx-padding: 6 6; -fx-alignment: center;
 }
+
+/* Accounts table: type on two lines */
+.acc-type-role { -fx-font-size: 12px; -fx-text-fill: -text-1; }
+.acc-type-job { -fx-font-size: 11px; -fx-text-fill: -text-2; }
+.acc-row-blocked .acc-type-role, .acc-row-blocked .acc-type-job { -fx-opacity: 0.7; }

@@ -124,16 +124,39 @@ final class AccountRequests {
         return card;
     }
 
+    /** Manager card: show every item (up to 5), or only the first one. */
+    private static boolean showAllManager;
+
     private static void fillManagerList(VBox list, Main main) {
         list.getChildren().clear();
         String me = me(main);
-        int shown = 0;
+        // Same as the admin card: waiting ones first, up to 5 in the list, older decided ones go to History.
+        List<Request> recent = new ArrayList<>();
+        List<Request> history = new ArrayList<>();
+        for (Request r : ALL) if (r.by.equals(me) && r.status.equals("Pending")) recent.add(r);
         for (Request r : ALL) {
-            if (!r.by.equals(me)) continue;
-            list.getChildren().add(row(r, null, null));
-            if (++shown == 6) break;
+            if (!r.by.equals(me) || r.status.equals("Pending")) continue;
+            if (recent.size() < 5) recent.add(r);
+            else history.add(r);
         }
-        if (shown == 0) list.getChildren().add(muted("No account changes yet."));
+        int limit = showAllManager ? recent.size() : Math.min(1, recent.size());
+        for (int i = 0; i < limit; i++) list.getChildren().add(row(recent.get(i), null, null));
+        HBox bar = new HBox(8);
+        bar.setAlignment(Pos.CENTER);
+        if (recent.size() > 1) {
+            Button all = btn(showAllManager ? "Show less" : "View all (" + recent.size() + ")", "record-history");
+            all.setId("manager-accounts-view-all");
+            all.setOnAction(e -> { showAllManager = !showAllManager; fillManagerList(list, main); });
+            bar.getChildren().add(all);
+        }
+        if (!history.isEmpty()) {
+            Button hist = btn("History (" + history.size() + ")", "record-history");
+            hist.setId("manager-accounts-history");
+            hist.setOnAction(e -> showHistory(list, history));
+            bar.getChildren().add(hist);
+        }
+        if (!bar.getChildren().isEmpty()) list.getChildren().add(bar);
+        if (recent.isEmpty()) list.getChildren().add(muted("No account changes yet."));
     }
 
     private static boolean requestNewAccount(Node owner, Main main) {
@@ -357,6 +380,9 @@ final class AccountRequests {
     // Admin: card on the Accounts page
     // =================================================================
 
+    /** Admin card: show every item, or only the first one. */
+    private static boolean showAllAdmin;
+
     static VBox adminCard(Main main, Runnable refresh) {
         VBox list = new VBox(8);
         VBox card = new VBox(12);
@@ -372,17 +398,77 @@ final class AccountRequests {
             list.getChildren().clear();
             int p = pending();
             title.setText(p == 0 ? "Manager account activity" : "Manager account activity (" + p + " waiting)");
-            int shown = 0;
+            // Waiting ones first, then the newest. The list keeps up to 5 (waiting ones always stay);
+            // older approved, declined and done ones move to History.
+            List<Request> recent = new ArrayList<>();
+            List<Request> history = new ArrayList<>();
+            for (Request r : ALL) if (r.status.equals("Pending")) recent.add(r);
             for (Request r : ALL) {
-                if (!r.status.equals("Pending") && shown >= 8) continue;
+                if (r.status.equals("Pending")) continue;
+                if (recent.size() < 5) recent.add(r);
+                else history.add(r);
+            }
+            int limit = showAllAdmin ? recent.size() : Math.min(1, recent.size());
+            for (int i = 0; i < limit; i++) {
+                Request r = recent.get(i);
                 list.getChildren().add(row(r, () -> { decide(card, main, r, true); fill[0].run(); refresh.run(); },
                         () -> { decide(card, main, r, false); fill[0].run(); refresh.run(); }));
-                shown++;
             }
+            HBox bar = new HBox(8);
+            bar.setAlignment(Pos.CENTER);
+            if (recent.size() > 1) {
+                Button all = btn(showAllAdmin ? "Show less" : "View all (" + recent.size() + ")", "record-history");
+                all.setId("accounts-requests-view-all");
+                all.setOnAction(e -> { showAllAdmin = !showAllAdmin; fill[0].run(); });
+                bar.getChildren().add(all);
+            }
+            if (!history.isEmpty()) {
+                Button hist = btn("History (" + history.size() + ")", "record-history");
+                hist.setId("accounts-requests-history");
+                hist.setOnAction(e -> showHistory(card, history));
+                bar.getChildren().add(hist);
+            }
+            if (!bar.getChildren().isEmpty()) list.getChildren().add(bar);
             if (ALL.isEmpty()) list.getChildren().add(muted("Managers haven't changed any accounts yet."));
         };
         fill[0].run();
         return card;
+    }
+
+    /** Older manager account activity (beyond the 5 newest), read-only, with search. */
+    private static void showHistory(Node owner, List<Request> history) {
+        VBox rows = new VBox(8);
+        TextField search = new TextField();
+        search.setPromptText("Search name, username or manager");
+        Runnable fill = () -> {
+            rows.getChildren().clear();
+            String q = search.getText() == null ? "" : search.getText().trim().toLowerCase(Locale.ROOT);
+            for (Request r : history) {
+                String hay = (r.type + " " + r.name + " " + r.username + " " + r.kind + " " + r.by + " " + r.status + " " + r.reason)
+                        .toLowerCase(Locale.ROOT);
+                if (q.isEmpty() || hay.contains(q)) rows.getChildren().add(row(r, null, null));
+            }
+            if (rows.getChildren().isEmpty()) rows.getChildren().add(muted("Nothing matches."));
+        };
+        search.textProperty().addListener((o, a, b) -> fill.run());
+        fill.run();
+        ScrollPane scroll = new ScrollPane(rows);
+        scroll.setFitToWidth(true);
+        scroll.setPrefHeight(420);
+        scroll.setHbarPolicy(ScrollPane.ScrollBarPolicy.NEVER);
+        scroll.getStyleClass().add("chat-scroll");
+        Label hint = new Label(history.size() + " older " + (history.size() == 1 ? "item" : "items")
+                + ". Approved, declined and done items move here once there are more than 5. They can't be edited.");
+        hint.getStyleClass().add("summary-muted");
+        hint.setWrapText(true);
+        VBox content = new VBox(10, hint, search, scroll);
+        content.setPrefWidth(640);
+        Dialog<ButtonType> dialog = new Dialog<>();
+        dialog.setTitle("Account history");
+        Ui.prepareDialog(dialog, owner);
+        dialog.getDialogPane().setContent(content);
+        dialog.getDialogPane().getButtonTypes().add(new ButtonType("Close", ButtonBar.ButtonData.CANCEL_CLOSE));
+        dialog.showAndWait();
     }
 
     private static void decide(Node owner, Main main, Request r, boolean approve) {

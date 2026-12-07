@@ -270,13 +270,18 @@ public class AccountsPanel extends VBox {
                 actions.getChildren().add(remove);
             }
             HBox row = dataRow(r.name(), "@" + r.username(), single(r.type()) + "  ·  " + r.detail(),
-                    isBlocked ? "Blocked " + StaffData.BLOCKED.get(r.username().toLowerCase(Locale.ROOT)).split(" by ")[0] : r.added(),
+                    r.added(),   // blocked shows as a red tag by the name; it stays blocked until someone presses Unblock
                     actions, isBlocked);
             if (isBlocked) {
                 Label tag = new Label("Blocked");
                 tag.getStyleClass().add("acc-blocked-tag");
                 tag.setMinWidth(Region.USE_PREF_SIZE);
-                ((HBox) row.getChildren().get(0)).getChildren().add(tag);
+                tag.setTooltip(new Tooltip("Blocked " + StaffData.BLOCKED.get(r.username().toLowerCase(Locale.ROOT))
+                        + ". Stays blocked until someone presses Unblock."));
+                HBox tagCell = new HBox(tag);   // in the "Added" column, so the name has room
+                tagCell.setAlignment(Pos.CENTER_LEFT);
+                size(tagCell, 1.2);
+                row.getChildren().set(3, tagCell);
                 row.getStyleClass().add("acc-row-blocked");
             }
             table.getChildren().add(row);
@@ -319,7 +324,9 @@ public class AccountsPanel extends VBox {
     // =================================================================
 
     private static HBox headRow(String a, String b, String c, String d, String e) {
-        HBox row = new HBox(12, cell(a, 2.2, true), cell(b, 1.6, true), cell(c, 2.0, true), cell(d, 1.6, true), cell(e, 2.2, true));
+        Label last = cell(e, 1, true);
+        fixActions(last);   // same fixed width as the buttons column, so the headings line up
+        HBox row = new HBox(12, cell(a, 2.6, true), cell(b, 1.4, true), cell(c, 2.0, true), cell(d, 1.2, true), last);
         row.getStyleClass().add("acc-head");
         return row;
     }
@@ -333,15 +340,39 @@ public class AccountsPanel extends VBox {
         initials.setAlignment(Pos.CENTER);
         Label n = new Label(name);
         n.getStyleClass().add("acc-name");
+        n.setTooltip(new Tooltip(name));
         HBox nameCell = new HBox(10, initials, n);
         nameCell.setAlignment(Pos.CENTER_LEFT);
-        size(nameCell, 2.2);
+        size(nameCell, 2.6);
         actions.setAlignment(Pos.CENTER_RIGHT);
-        size(actions, 2.2);
-        HBox row = new HBox(12, nameCell, cell(user, 1.6, false), cell(type, 2.0, false), cell(added, 1.6, false), actions);
+        fixActions(actions);
+        // Type on two lines: the account type, and the job under it (so nothing is cut off).
+        String[] typeParts = type.split("  \u00b7  ", 2);
+        Label role = new Label(typeParts[0]);
+        role.getStyleClass().add("acc-type-role");
+        VBox typeCell = new VBox(1, role);
+        if (typeParts.length > 1) {
+            Label job = new Label(typeParts[1]);
+            job.getStyleClass().add("acc-type-job");
+            job.setWrapText(true);
+            typeCell.getChildren().add(job);
+        }
+        typeCell.setAlignment(Pos.CENTER_LEFT);
+        size(typeCell, 2.0);
+        HBox row = new HBox(12, nameCell, cell(user, 1.4, false), typeCell, cell(added, 1.2, false), actions);
         row.setAlignment(Pos.CENTER_LEFT);
         row.getStyleClass().add("acc-row");
         return row;
+    }
+
+    /** The buttons column has one fixed width in every row and in the heading. */
+    private static final double ACTIONS_WIDTH = 290;
+
+    private static void fixActions(Region r) {
+        r.setMinWidth(ACTIONS_WIDTH);
+        r.setPrefWidth(ACTIONS_WIDTH);
+        r.setMaxWidth(ACTIONS_WIDTH);
+        HBox.setHgrow(r, Priority.NEVER);
     }
 
     private static Label cell(String text, double weight, boolean head) {

@@ -70,7 +70,8 @@ public final class StaffData {
     public static final Map<String, String> ACCOUNTS = Map.of(
             "admin", "Andrea Villanueva",
             "receptionist", "Carla Mendoza",
-            "staff", "Lea Tan");
+            "staff", "Lea Tan",
+            "manager", "Sofia Reyes");
 
     /** The team member behind a login, or null. */
     public static Staff forAccount(String username) {
@@ -272,6 +273,29 @@ public final class StaffData {
     }
 
     // =================================================================
+    // Blocked accounts: they keep all their data but can't sign in until the admin unblocks them.
+    // =================================================================
+
+    /** Customer service number shown to blocked users on the sign-in screen. */
+    public static final String SUPPORT_PHONE = "+63 12-1234-567-8910";
+
+    /** Blocked usernames -> "7 Dec 2026 by Andrea Villanueva". */
+    public static final java.util.LinkedHashMap<String, String> BLOCKED = new java.util.LinkedHashMap<>();
+
+    public static boolean isBlocked(String username) {
+        return username != null && BLOCKED.containsKey(username.trim().toLowerCase(java.util.Locale.ROOT));
+    }
+
+    public static void block(String username, String by) {
+        BLOCKED.put(username.trim().toLowerCase(java.util.Locale.ROOT), java.time.LocalDate.now().format(
+                java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy", java.util.Locale.ENGLISH)) + " by " + by);
+    }
+
+    public static void unblock(String username) {
+        BLOCKED.remove(username.trim().toLowerCase(java.util.Locale.ROOT));
+    }
+
+    // =================================================================
     // Activity record: status changes, removed statuses, days off set by the admin,
     // accounts created and removed. Lines are only ever added (never edited or deleted).
     // =================================================================
@@ -427,6 +451,7 @@ public final class StaffData {
 
     public static final List<Staff> TEAM = new java.util.ArrayList<>(List.of(
             new Staff("Andrea Villanueva", "General Manager", Shift.MORNING, false),
+            new Staff("Sofia Reyes", "Operations Manager", Shift.MORNING, false),
             new Staff("Ramon Dizon", "Front Desk Supervisor", Shift.MORNING, false),
             new Staff("Carla Mendoza", "Receptionist", Shift.MORNING, false),
             new Staff("Jerome Santos", "Receptionist", Shift.AFTERNOON, false),

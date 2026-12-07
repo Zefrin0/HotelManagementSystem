@@ -43,6 +43,7 @@ public class ReceptionPanel extends VBox {
                 return;
             }
             HotelData.updateReservationStatus(r.id, "Checked In");
+            if (r.handledBy == null || r.handledBy.isBlank()) r.handledBy = HotelData.deskUser;
             if (room != null) room.status = "Occupied";
         } else {
             if (!r.status.equals("Checked In")) {
@@ -77,6 +78,9 @@ public class ReceptionPanel extends VBox {
                 double amount = Double.parseDouble(value.trim());
                 if (amount <= 0) throw new NumberFormatException();
                 r.payment += amount;
+                r.collect(HotelData.deskUser, amount);   // credited to the receptionist who took it
+                if (r.handledBy == null || r.handledBy.isBlank()) r.handledBy = HotelData.deskUser;
+                DataStore.save();
                 refreshTable();
                 Ui.message(this, "Payment recorded successfully.");
             } catch (NumberFormatException ex) {

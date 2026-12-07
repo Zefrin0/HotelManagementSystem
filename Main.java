@@ -61,6 +61,8 @@ public class Main extends Application {
 
     public void setSignedInUser(String username) {
         signedInUser = username == null ? "" : username.trim().toLowerCase();
+        StaffData.Staff desk = StaffData.forAccount(signedInUser);
+        HotelData.deskUser = desk != null ? desk.name() : "";   // who gets credit for bookings and payments
     }
 
     /** Show the number of unread staff messages on the Messages tab. */
@@ -249,14 +251,16 @@ public class Main extends Application {
             factories.put("Rooms", () -> new GuestHomePanel(this));
             factories.put("Book", () -> new GuestBookingPanel(this));
             factories.put("MyBooking", () -> new GuestManagePanel(this));
+            factories.put("Feedback", () -> new FeedbackPanel(this));
         } else if (role == Role.EMPLOYEE) {
             // Employee (staff / staff123): their own work page and messages.
             factories.put("MyWork", () -> new EmployeeHome(this));
             factories.put("Messages", () -> new MessagesPanel(this));
+            factories.put("Feedback", () -> new FeedbackPanel(this));   // anonymous staff feedback
         } else {
             factories.put("Dashboard", () -> new Dashboard(this));
             Role r = role;
-            factories.put("Rooms", () -> r == Role.ADMIN ? new RoomsPanel(this) : new GuestRoomsPanel(this));
+            factories.put("Rooms", () -> r == Role.ADMIN || r == Role.MANAGER ? new RoomsPanel(this) : new GuestRoomsPanel(this));
             if (role == Role.RECEPTIONIST) {
                 factories.put("Reservations", () -> new ReservationsPanel(this));
                 factories.put("Reception", () -> new ReceptionPanel(this));
@@ -264,11 +268,13 @@ public class Main extends Application {
             } else {
                 factories.put("Reports", () -> new ReportsPanel(this));
                 factories.put("Team", () -> new TeamPanel(this));   // departments and members
-                factories.put("Accounts", () -> new AccountsPanel(this));   // every login, by type
+                if (role == Role.MANAGER) factories.put("Manager", () -> new ManagerPanel(this));   // manager only
+                else factories.put("Accounts", () -> new AccountsPanel(this));   // every login, by type
                 factories.put("Records", () -> new RecordsPanel(true));     // opened from the red Records button
                 factories.put("Reservations", () -> new ReservationsPanel(this));   // red Reservations button (same as front desk)
             }
             factories.put("Messages", () -> new MessagesPanel(this));
+            factories.put("Feedback", () -> new FeedbackPanel(this));   // guest and staff feedback
         }
 
         workspace = new BorderPane();
@@ -294,20 +300,23 @@ public class Main extends Application {
         } else {
             // Staff assistant: search employees, who's on duty, monthly revenue (admin), today's bookings.
             Role staffRole = role;
-            boolean admin = role == Role.ADMIN;
+            boolean admin = role == Role.ADMIN || role == Role.MANAGER;
             chat = new ChatWidget(q -> StaffAssistant.answer(q, staffRole), "HA", "Hotel Assistant",
                     "Ask about staff" + (admin ? ", revenue" : "") + " and today's bookings",
                     "Ask the hotel assistant",
                     "Hi! I can search employees, tell you who's on duty"
                             + (admin ? ", and give the revenue for any month or year." : ", and list today's arrivals and departures.")
                             + " Type a question or tap a suggestion.",
-                    admin
+                    role == Role.MANAGER
+                            ? new String[]{"Who's on duty?", "Arrivals today", "This month", "Revenue this year",
+                                    "Time off", "Cancelled this month", "Customers waiting", "Feedback"}
+                            : admin
                             ? new String[]{"Who's on duty?", "This month", "Cancelled this month", "Payments this month",
-                                    "Revenue this year", "Time off", "Accounts", "Customers waiting"}
+                                    "Revenue this year", "Time off", "Accounts", "Customers waiting", "Feedback"}
                             : staffRole == Role.RECEPTIONIST
                             ? new String[]{"Who's on duty?", "Arrivals today", "Pending requests", "Customers waiting",
-                                    "This month", "Cancelled this month", "Payments this month"}
-                            : new String[]{"Who's on duty?", "Find housekeeping", "Time off", "Group chats", "Rooms"});
+                                    "This month", "Cancelled this month", "Payments this month", "Feedback"}
+                            : new String[]{"Who's on duty?", "Find housekeeping", "Time off", "Group chats", "Rooms", "Feedback"});
             root.getChildren().add(chat);
         }
         applyThemeClass();
@@ -475,6 +484,8 @@ public class Main extends Application {
             else if (page instanceof ReservationsPanel p) p.refreshTable();
             else if (page instanceof ReceptionPanel p) p.refreshTable();
             else if (page instanceof ReportsPanel p) p.refreshData();
+            else if (page instanceof ManagerPanel p) p.refreshData();
+            else if (page instanceof FeedbackPanel p) p.refreshData();
             else if (page instanceof GuestRoomsPanel p) p.refreshData();
             else if (page instanceof GuestHomePanel p) p.refreshData();
             else if (page instanceof GuestManagePanel p) p.refreshData();

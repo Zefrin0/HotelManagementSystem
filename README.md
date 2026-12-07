@@ -354,3 +354,49 @@ Customers and staff sign in on the same form. There is no role picker: the syste
 - Every **Search** button (Accounts, Records, team list, activity history, info windows) now uses the same readable teal style.
 - The hotel assistant chat (admin, receptionist, staff) knows the newer features: **This month** (bookings, total, paid, still to pay, cancelled), **Cancelled this month** (names and cancelled amounts), **Payments this month**, **Time off** (waiting and approved), **Customers waiting** for a receptionist, **Group chats**, and **Accounts** (admin). Quick-reply chips are set per role.
 - Admin: next to the red **Records** button there is now a red **Reservations** button (shown on Reports, Reservations and Records). It opens the same Reservations page as the front desk (filters, search, approve, update, cancel with the new cancel window).
+
+### Blocking accounts
+- Admin › Accounts: every account (except your own) has **Block** / **Unblock**. Blocked accounts get a red "Blocked" tag and their own "Blocked" list and counter.
+- A blocked person who signs in with the right password sees "This account is blocked" and the customer service number +63 12-1234-567-8910. Forgot password is also refused for them.
+- Blocking keeps all data and bookings. Every block and unblock goes into the Activity record.
+
+### Removing a customer cancels their bookings
+- Removing a customer account cancels all their bookings that haven't checked in yet. The confirm dialog lists the booking numbers first, and the Activity record notes them. Restoring the account does not reopen them.
+
+### Manager role (demo: manager / manager123)
+Sofia Reyes, Operations Manager. Tabs: Dashboard, Rooms, **Manager hub**, Reports, Team, Messages, plus the ⌄ menu (Reservations, Records).
+Like the admin, the manager can change staff statuses, set days off, answer time-off requests, edit room rates and write the announcement. Accounts stay admin-only.
+
+**Manager hub (manager only):**
+- **Monthly targets:** revenue, bookings and occupancy goals with progress bars, a marker for where the month should be, and On track / Behind tags. "Edit targets" changes them.
+- **End-of-day report:** today's arrivals, departures, guests in house, occupancy, payments, approvals waiting, staff on duty, leave and open notes. Copy it, or share it to the Management group chat.
+- **Weekly roster:** everyone's shift for each day of the week. Click a day to change it to Morning / Afternoon / Night / Day off, or back to usual. Changed days show a •.
+- **Handover notes:** notes for the next shift with Normal / Important / Urgent priority. Mark them done or reopen them.
+- **Leave & day-off requests:** at the top of the hub. Staff requests (sent from My work) show with a date card, a Leave or Day off tag, the reason and who covers. Approve or Decline; decided ones can be changed or put back to pending. The person gets a message, and the roster shows the day as Leave. A red pill in the header shows how many are waiting.
+Roster changes, target changes and request decisions go into the Activity record.
+
+### People reports (Reports page: admin and manager)
+- **Front desk sales:** each receptionist's bookings (made or approved by them), their value, and the payments they took at the desk, with share bars and a "Top seller" badge. Bookings and payments are credited to whoever is signed in.
+- **Records and Reservations** now show who handled each booking ("by Carla"). The Payments tab shows who collected the money.
+- **Team performance:** every team member (customers not included), grouped by department: days worked out of scheduled days, leave days, attendance bar and a rating (Excellent / Good / Fair / Needs attention). It also shows front-desk sales and has a search box.
+- **Returning customers:** guests with 2+ stays (matched by account, email or name). Shows stays, stays this year, nights, total value, last stay, and a Returning or Loyal guest (3+) tag.
+- Sample data: the sample past stays are credited to the front desk team, and five sample return visits (ids 6051+) were added so the sections have data.
+
+### Feedback
+- **Customers:** Feedback tab. Rate 1 to 5 stars, pick a topic, optionally link a stay, and write a message. Replies from the hotel show under "Your feedback".
+- **Staff:** Feedback tab. Send anonymous feedback to management. The name, username and time of day are **never saved** (only the date), so nobody can see who wrote it.
+- **Receptionist:** Feedback tab. Reads guest feedback with every guest shown as "Anonymous customer", can reply and mark Seen or Resolved, and can send anonymous staff feedback.
+- **Manager:** ⌄ › Feedback. Guest feedback and staff feedback, both anonymous.
+- **Admin:** ⌄ › Feedback. Guest feedback **with the guest's name and username**, and staff feedback (still anonymous).
+- Stats: average rating, totals, new, happy and unhappy. Filters: All / New / Seen / Resolved, plus search.
+- **Chat bots:** the customer assistant explains how to give feedback ("Give feedback" chip). The staff assistant answers "feedback" with averages and the latest guest feedback, using the same name rules.
+- **Messages › Feedback tab** (receptionist, manager, admin): feedback shows like a chat list, with a "Guest" or "Staff" tag, stars, a preview and a "New" badge. The tab shows how many are new. Click one to read it, reply to guests and mark it Seen or Resolved. The same name rules apply: only the admin sees guest names, and staff feedback is anonymous for everyone.
+- Feedback is split into two groups: **Customers** and **Staff** (receptionists count as staff and send theirs the same way). In Messages › Feedback the list has a CUSTOMERS section and a STAFF section, each with a count. Feedback cards are more compact.
+
+### Manager account actions (tracked by the admin)
+- Manager hub › **Accounts** card:
+  - **Create account** (staff, receptionist or customer) works straight away. Manager and admin accounts are admin-only.
+  - **Unblock account** works straight away (any account except the admin's).
+  - **Block a customer** works straight away.
+  - **Request staff block**: blocking a team member needs the admin's approval (with a reason).
+- Admin › Accounts › **Manager account activity** lists everything the manager did (green "Done by Sofia") and staff blocks waiting for approval (Approve or Decline). The admin also gets a chat message for each one, and everything goes in the Activity record. Passwords are never kept in the list.

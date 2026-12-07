@@ -59,7 +59,7 @@ public class ChatWidget extends StackPane {
         this(ChatWidget::answer, "FD", "Front Desk", "Active now \u00b7 usually replies instantly",
                 "Chat with the front desk",
                 "Hi! Welcome to Senior Developers Hotel. How can we help you today?",
-                new String[]{"Check-in time?", "Room prices", "How do I book?", "Cancel a booking", "My receipt"});
+                new String[]{"Check-in time?", "Room prices", "How do I book?", "Cancel a booking", "My receipt", "Give feedback"});
     }
 
     /** A chat with any assistant: initials, name, status line, tooltip, greeting and quick replies. */
@@ -278,10 +278,16 @@ public class ChatWidget extends StackPane {
     }
 
     private void addBubble(String text, boolean mine, boolean animate, String sender, String clock) {
-        Label bubble = new Label(text);
-        bubble.setWrapText(true);
-        bubble.setMaxWidth(250);
-        bubble.setMinHeight(Region.USE_PREF_SIZE);
+        Region bubble;
+        if (!mine && text.contains("{{")) {
+            bubble = rich(text);   // coloured answer (e.g. feedback: customers, staff, stars)
+        } else {
+            Label plain = new Label(text);
+            plain.setWrapText(true);
+            plain.setMaxWidth(250);
+            plain.setMinHeight(Region.USE_PREF_SIZE);
+            bubble = plain;
+        }
         bubble.getStyleClass().addAll("chat-bubble", mine ? "mine" : "theirs");
         Label time = new Label(clock != null ? clock : LocalTime.now().format(DateTimeFormatter.ofPattern("h:mm a", Locale.ENGLISH)));
         time.getStyleClass().add("chat-time");
@@ -451,11 +457,81 @@ public class ChatWidget extends StackPane {
         typing = null;
     }
 
+    private static final java.util.regex.Pattern MARK = java.util.regex.Pattern.compile("\\{\\{(\\w+):(.*?)\\}\\}");
+    /** These marks become small coloured pills; the rest become coloured text. */
+    private static final java.util.Set<String> PILLS = java.util.Set.of("cust", "staff", "new", "seen", "resolved");
+
+    /**
+     * A bot answer with colours. Each line can hold marks like {{cust:Anonymous customer}}, {{staff:Staff}},
+     * {{s5:★★★★★}} (star colour by rating), {{head:Title}}, {{muted:small grey text}}, {{new:1 new}}.
+     */
+    static VBox rich(String text) {
+        VBox box = new VBox(3);
+        box.getStyleClass().add("rich-bubble");
+        box.setMaxWidth(272);
+        box.setPrefWidth(272);
+        box.setMinHeight(Region.USE_PREF_SIZE);
+        VBox target = box;   // lines go into the current coloured block, if any
+        for (String line : text.split("\n", -1)) {
+            String trimmed = line.trim();
+            if (trimmed.startsWith("{{begin:") && trimmed.endsWith("}}")) {
+                VBox block = new VBox(3);
+                block.getStyleClass().addAll("rt-block", "rt-block-" + trimmed.substring(8, trimmed.length() - 2));
+                box.getChildren().add(block);
+                target = block;
+                continue;
+            }
+            if (trimmed.equals("{{end}}")) {
+                target = box;
+                continue;
+            }
+            if (line.isBlank()) {
+                Region gap = new Region();
+                gap.setMinHeight(4);
+                target.getChildren().add(gap);
+                continue;
+            }
+            javafx.scene.text.TextFlow flow = new javafx.scene.text.TextFlow();
+            flow.setLineSpacing(1);
+            java.util.regex.Matcher m = MARK.matcher(line);
+            int at = 0;
+            while (m.find()) {
+                if (m.start() > at) flow.getChildren().add(plainText(line.substring(at, m.start())));
+                String style = m.group(1), value = m.group(2);
+                if (PILLS.contains(style)) {
+                    Label pill = new Label(value);
+                    pill.getStyleClass().addAll("rt-pill", "rt-" + style);
+                    flow.getChildren().add(pill);
+                } else {
+                    javafx.scene.text.Text t = new javafx.scene.text.Text(value);
+                    t.getStyleClass().addAll("rt-text", "rt-" + style);
+                    flow.getChildren().add(t);
+                }
+                at = m.end();
+            }
+            if (at < line.length()) flow.getChildren().add(plainText(line.substring(at)));
+            target.getChildren().add(flow);
+        }
+        return box;
+    }
+
+    private static javafx.scene.text.Text plainText(String s) {
+        javafx.scene.text.Text t = new javafx.scene.text.Text(s);
+        t.getStyleClass().addAll("rt-text", "rt-plain");
+        return t;
+    }
+
     /** Simple built-in answers. Edit or extend these to suit your hotel. */
     static String answer(String question) {
         String q = question.toLowerCase(Locale.ROOT);
         if (q.matches(".*\\b(hi|hello|hey|good (morning|afternoon|evening))\\b.*")) {
             return "Hello! Ask me about check-in times, room prices, booking, or changing a reservation.";
+        }
+        if (q.contains("feedback") || q.contains("review") || q.contains("complain") || q.contains("suggest")
+                || q.contains("rate my") || q.contains("rate the") || q.contains("rate your")) {
+            return "We'd love to hear from you! Open the \u201cFeedback\u201d tab at the top, pick 1 to 5 stars and a topic "
+                    + "(room, cleanliness, service, food, booking), and write your message. You can link it to one of your stays. "
+                    + "Replies from the hotel show under \u201cYour feedback\u201d on the same page.";
         }
         if (q.contains("check-in") || q.contains("check in") || q.contains("checkin")
                 || q.contains("check-out") || q.contains("check out") || q.contains("checkout") || q.contains("time")) {

@@ -27,10 +27,15 @@ public final class StaffAssistant {
 
         if (q.matches(".*\\b(hi|hello|hey|good (morning|afternoon|evening))\\b.*") && q.split("\\s+").length <= 3) {
             return "Hi! I can find employees, tell you who's on duty"
-                    + (role == Role.ADMIN ? ", and give revenue for any month or year." : ", and show today's bookings.")
-                    + " Try “who's on duty?” or " + (role == Role.ADMIN ? "“november revenue”." : "“find housekeeping”.");
+                    + (role == Role.ADMIN || role == Role.MANAGER ? ", and give revenue for any month or year." : ", and show today's bookings.")
+                    + " Try “who's on duty?” or " + (role == Role.ADMIN || role == Role.MANAGER ? "“november revenue”." : "“find housekeeping”.");
         }
         if (q.contains("help") || q.equals("?")) return help(role);
+
+        // ---------- Feedback (customers anonymous except for the admin; staff always anonymous) ----------
+        if (q.contains("feedback") || q.contains("review") || q.contains("complain") || q.contains("rating")) {
+            return feedbackAnswer(role);
+        }
 
         // ---------- Records: cancellations, payments, this month ----------
         if (q.contains("cancel")) return cancelledAnswer(YearMonth.now());
@@ -79,14 +84,14 @@ public final class StaffAssistant {
         if (q.contains("account") || q.contains("login")) {
             if (role != Role.ADMIN) return "Only administrators can see accounts.";
             int admins = 0, receps = 0, staff = 0;
-            for (String demo : new String[]{"admin", "receptionist", "staff"}) {
+            for (String demo : new String[]{"admin", "manager", "receptionist", "staff"}) {
                 if (StaffData.loginRemoved(demo)) continue;
-                if (demo.equals("admin")) admins++; else if (demo.equals("receptionist")) receps++; else staff++;
+                if (demo.equals("admin") || demo.equals("manager")) admins++; else if (demo.equals("receptionist")) receps++; else staff++;
             }
             int customers = LoginPanel.customerAccounts().size() + (StaffData.loginRemoved("customer") ? 0 : 1);
             for (StaffData.Account a : StaffData.CREATED.values()) {
                 switch (a.role) {
-                    case ADMIN -> admins++;
+                    case ADMIN, MANAGER -> admins++;
                     case RECEPTIONIST -> receps++;
                     case EMPLOYEE -> staff++;
                     case CUSTOMER -> customers++;
@@ -109,7 +114,7 @@ public final class StaffAssistant {
 
         // ---------- Revenue ----------
         if (q.contains("revenue") || q.contains("sales") || q.contains("income") || q.contains("earn")) {
-            if (role != Role.ADMIN) return "Only administrators can see revenue. Ask your manager, or sign in as admin.";
+            if (role != Role.ADMIN && role != Role.MANAGER) return "Only administrators and managers can see revenue. Ask your manager, or sign in as admin.";
             return revenueAnswer(q);
         }
 
@@ -145,12 +150,68 @@ public final class StaffAssistant {
         return "I couldn't find that. " + help(role);
     }
 
+    private static String feedbackAnswer(Role role) {
+        if (role == Role.EMPLOYEE) {
+            return "{{head:Feedback}}\n{{begin:staff}}\n{{staff:STAFF}} {{bold:Your feedback is anonymous}}\n"
+                    + "Send it from the \u201cFeedback\u201d tab. Your name, username and the time aren't saved, "
+                    + "so nobody can see who wrote it, not even the manager or administrator.\n{{end}}";
+        }
+        boolean seesStaff = role == Role.MANAGER || role == Role.ADMIN;
+        StringBuilder sb = new StringBuilder("{{head:Feedback overview}}\n");
+        group(sb, "cust", "CUSTOMERS", FeedbackStore.customers(), role);
+        if (seesStaff) group(sb, "staff", "STAFF & RECEPTIONISTS", FeedbackStore.staff(), role);
+        sb.append("{{muted:").append(role == Role.RECEPTIONIST
+                ? "Reply in Messages \u203a Feedback. Customers show without names."
+                : role == Role.ADMIN ? "Reply in Messages \u203a Feedback. You see customer names; staff stay anonymous."
+                : "Reply in Messages \u203a Feedback. Customers and staff both show as anonymous.").append("}}");
+        return sb.toString();
+    }
+
+    /** One coloured box: teal for customers, purple for staff. Summary first, then the 2 latest. */
+    private static void group(StringBuilder sb, String style, String title, List<FeedbackStore.Feedback> list, Role role) {
+        sb.append("{{begin:").append(style).append("}}\n");
+        sb.append("{{").append(style).append(":").append(title).append("}}\n");
+        if (list.isEmpty()) {
+            sb.append("{{muted:No feedback yet.}}\n{{end}}\n");
+            return;
+        }
+        double sum = 0;
+        int fresh = 0;
+        for (FeedbackStore.Feedback f : list) {
+            sum += f.rating;
+            if (f.status.equals("New")) fresh++;
+        }
+        double avg = sum / list.size();
+        sb.append("{{bold:").append(list.size()).append(list.size() == 1 ? " message" : " messages").append("}}  \u00b7  average {{s")
+                .append((int) Math.round(avg)).append(":").append(String.format(Locale.ROOT, "%.1f \u2605", avg)).append("}}")
+                .append(fresh > 0 ? "  {{new:" + fresh + " new}}" : "").append("\n");
+        int shown = 0;
+        for (FeedbackStore.Feedback f : list) {
+            String who = f.fromStaff ? "Anonymous staff" : role == Role.ADMIN ? f.customerName : "Anonymous customer";
+            String text = f.text.length() > 80 ? f.text.substring(0, 77) + "\u2026" : f.text;
+            sb.append("\n").append(stars(f.rating)).append("  {{bold:").append(f.topic).append("}}  {{")
+                    .append(f.status.toLowerCase(Locale.ROOT)).append(":").append(f.status).append("}}\n")
+                    .append("{{who").append(style).append(":").append(who).append("}}\n")
+                    .append("{{quote:\u201c").append(text).append("\u201d}}\n");
+            if (++shown == 2) break;
+        }
+        sb.append("{{end}}\n");
+    }
+
+    /** "★★★☆☆" in the colour for that rating: 5 gold, 4 green, 3 blue, 2 orange, 1 red. */
+    static String stars(int rating) {
+        int r = Math.max(1, Math.min(5, rating));
+        return "{{s" + r + ":" + "\u2605".repeat(r) + "}}{{s0:" + "\u2605".repeat(5 - r) + "}}";
+    }
+
+
+
     private static String help(Role role) {
         return "You can ask me:\n• find <name or job>, e.g. “find Carla” or “search housekeeping”\n"
                 + "• who's on duty / off duty / on leave?\n"
-                + (role == Role.ADMIN ? "• revenue for a month or year, e.g. “november revenue”, “revenue last month”, “revenue 2026”\n" : "")
+                + (role == Role.ADMIN || role == Role.MANAGER ? "• revenue for a month or year, e.g. “november revenue”, “revenue last month”, “revenue 2026”\n" : "")
                 + "• this month, cancelled this month, payments this month\n"
-                + "• time off, customers waiting, group chats" + (role == Role.ADMIN ? ", accounts" : "") + "\n"
+                + "• time off, customers waiting, group chats, feedback" + (role == Role.ADMIN ? ", accounts" : "") + "\n"
                 + "• pending requests, arrivals today, departures today, rooms";
     }
 

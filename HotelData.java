@@ -117,6 +117,16 @@ public class HotelData {
         /** How the guest paid online, e.g. "Card ending 4242" (never the full card number). */
         String paymentMethod = "";
         String paidAt = "";
+        /** The staff member who made or approved this booking at the front desk ("" for none yet). */
+        String handledBy = "";
+        /** Payments taken at the front desk: staff name -> amount they collected. */
+        java.util.LinkedHashMap<String, Double> collected = new java.util.LinkedHashMap<>();
+
+        /** Record a front-desk payment and who took it. */
+        void collect(String by, double amount) {
+            if (collected == null) collected = new java.util.LinkedHashMap<>();
+            if (by != null && !by.isBlank()) collected.merge(by, amount, Double::sum);
+        }
 
         // Original constructor retained for compatibility
         Reservation(int id, String guest, String contact, int roomNumber,
@@ -145,6 +155,9 @@ public class HotelData {
     public static ArrayList<Room> rooms = new ArrayList<>();
     public static ArrayList<Reservation> reservations = new ArrayList<>();
     public static int nextReservationId = 1001;
+
+    /** Name of the staff member signed in right now ("" for customers). Bookings and payments are credited to them. */
+    public static String deskUser = "";
 
     static {
         // Garden Wing (floors 1-2)
@@ -188,7 +201,9 @@ public class HotelData {
         if (Boolean.getBoolean("hotel.noPersist") || rooms.isEmpty()) return;
         // Remove the old ~₱547k sample history if it was saved earlier.
         reservations.removeIf(r -> r.id >= OLD_HISTORY_FIRST_ID && r.id < HISTORY_FIRST_ID);
-        for (Reservation r : reservations) if (r.id >= HISTORY_FIRST_ID) return;
+        ensureReturningGuests();
+        creditSampleHistory();
+        for (Reservation r : reservations) if (r.id >= HISTORY_FIRST_ID && r.id < RETURNING_FIRST_ID) return;
 
         LocalDate today = LocalDate.now();
         // {month, day, room number, guest} -> rates: Single 1,500 / Double 2,000. Total = 10,000.
@@ -215,6 +230,48 @@ public class HotelData {
             r.payment = rate;
             r.paymentMethod = "Cash at the front desk";
             reservations.add(r);
+        }
+        creditSampleHistory();
+    }
+
+    /** Sample returning guests (ids from here up), so Reports can show customers who keep booking. */
+    public static final int RETURNING_FIRST_ID = 6051;
+
+    private static void ensureReturningGuests() {
+        for (Reservation r : reservations) if (r.id >= RETURNING_FIRST_ID && r.id < RETURNING_FIRST_ID + 50) return;
+        LocalDate today = LocalDate.now();
+        // {month, day, nights, room, guest}: earlier guests who came back.
+        Object[][] stays = {
+                {2, 20, 2, 103, "Maria Santos"},
+                {6, 6, 1, 104, "Maria Santos"},
+                {8, 15, 2, 203, "Jose Reyes"},
+                {10, 3, 1, 502, "Maria Santos"},
+                {10, 24, 1, 106, "Ana Cruz"}};
+        int id = RETURNING_FIRST_ID;
+        for (Object[] stay : stays) {
+            LocalDate in = LocalDate.of(today.getYear(), (int) stay[0], (int) stay[1]);
+            int n = (int) stay[2];
+            if (!in.plusDays(n).isBefore(today)) continue;
+            Room room = findRoom((int) stay[3]);
+            if (room == null) continue;
+            String name = (String) stay[4];
+            Reservation r = new Reservation(id++, name, "0917 000 0099", name.toLowerCase().replace(' ', '.') + "@example.com",
+                    room.number, in.toString(), in.plusDays(n).toString(), room.rate);
+            r.status = "Checked Out";
+            r.payment = room.rate * n;
+            r.paymentMethod = "Cash at the front desk";
+            reservations.add(r);
+        }
+    }
+
+    /** Sample past stays are credited to the front-desk team, so sales by receptionist have data. */
+    private static void creditSampleHistory() {
+        String[] desk = {"Carla Mendoza", "Jerome Santos", "Patricia Lim", "Carla Mendoza", "Ramon Dizon", "Jerome Santos"};
+        for (Reservation r : reservations) {
+            if (r.id < HISTORY_FIRST_ID || (r.handledBy != null && !r.handledBy.isBlank())) continue;
+            String who = desk[r.id % desk.length];
+            r.handledBy = who;
+            if (r.collected == null || r.collected.isEmpty()) r.collect(who, r.payment);
         }
     }
 
@@ -364,6 +421,7 @@ public class HotelData {
                     room.rate
             );
 
+            if (deskUser != null && !deskUser.isBlank()) reservation.handledBy = deskUser;   // made at the front desk
             reservations.add(reservation);
             refreshRoomStatus(roomNumber);
 

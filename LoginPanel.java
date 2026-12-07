@@ -151,9 +151,23 @@ public class LoginPanel extends StackPane {
         error.setWrapText(true);
         error.managedProperty().bind(error.textProperty().isNotEmpty());
 
+        // Shown instead of the error when the admin has blocked this account.
+        VBox blocked = blockedNotice();
+        username.textProperty().addListener((obs, o, n) -> { blocked.setVisible(false); blocked.setManaged(false); });
+
         // The system works out who is signing in from their username; no role picker needed.
         Button signIn = Ui.button("Sign in", "staff-login", true, () -> {
             Role who = identify(username.getText(), password.getText());
+            if (who == null && StaffData.isBlocked(username.getText())
+                    && credentialsRole(username.getText(), password.getText()) != null) {
+                error.setText("");
+                blocked.setVisible(true);
+                blocked.setManaged(true);
+                password.clear();
+                return;
+            }
+            blocked.setVisible(false);
+            blocked.setManaged(false);
             if (who != null) {
                 if (remember.isSelected()) prefs().put(REMEMBER_KEY, username.getText().trim());
                 else prefs().remove(REMEMBER_KEY);
@@ -193,7 +207,7 @@ public class LoginPanel extends StackPane {
         demoHeader.setPadding(new Insets(0, 8, 4, 8));
         VBox credentials = new VBox(2, demoHeader);
         String[][] demos = {{"Customer", "customer", "customer123"}, {"Receptionist", "receptionist", "reception123"},
-                {"Administrator", "admin", "admin123"}, {"Staff", "staff", "staff123"}};
+                {"Administrator", "admin", "admin123"}, {"Manager", "manager", "manager123"}, {"Staff", "staff", "staff123"}};
         for (String[] d : demos) {
             if (!StaffData.loginRemoved(d[1])) credentials.getChildren().add(demoRow(d[0], d[1], d[2], username, password));
         }
@@ -210,7 +224,7 @@ public class LoginPanel extends StackPane {
         HBox signUp = new HBox(2, newHere, create);
         signUp.setAlignment(Pos.CENTER);
 
-        card.getChildren().addAll(welcomeBox, fields, options, error, signIn, signUp, credentials);
+        card.getChildren().addAll(welcomeBox, fields, options, error, blocked, signIn, signUp, credentials);
         access.getChildren().add(card);
 
         ScrollPane accessScroll = new ScrollPane(access);
@@ -313,6 +327,7 @@ public class LoginPanel extends StackPane {
             case "customer" -> Role.CUSTOMER;
             case "receptionist" -> Role.RECEPTIONIST;
             case "admin" -> Role.ADMIN;
+            case "manager" -> Role.MANAGER;
             case "staff" -> Role.EMPLOYEE;
             default -> null;
         };
@@ -328,6 +343,7 @@ public class LoginPanel extends StackPane {
             case "customer" -> "customer123";
             case "receptionist" -> "reception123";
             case "admin" -> "admin123";
+            case "manager" -> "manager123";
             case "staff" -> "staff123";
             default -> "";
         };
@@ -471,6 +487,10 @@ public class LoginPanel extends StackPane {
             String u = user.getText().trim().toLowerCase();
             if (u.isEmpty()) { error.setText("Please enter your username."); return; }
             if (roleOf(u) == null) { error.setText("We couldn't find an account with that username."); return; }
+            if (StaffData.isBlocked(u)) {
+                error.setText("This account is blocked. Please contact customer service at " + StaffData.SUPPORT_PHONE + ".");
+                return;
+            }
             who[0] = u;
             newCode.run();
             go.accept(1);
@@ -530,8 +550,39 @@ public class LoginPanel extends StackPane {
         return Preferences.userRoot().node("hotel-management-system");
     }
 
-    /** Returns the role for a matching username + password, or null. */
+    /** The notice a blocked user sees: who to call to get the account back. */
+    private static VBox blockedNotice() {
+        Label icon = new Label("!");
+        icon.getStyleClass().add("blocked-icon");
+        icon.setMinSize(30, 30);
+        icon.setMaxSize(30, 30);
+        icon.setAlignment(Pos.CENTER);
+        Label title = new Label("This account is blocked");
+        title.getStyleClass().add("blocked-title");
+        HBox head = new HBox(10, icon, title);
+        head.setAlignment(Pos.CENTER_LEFT);
+        Label text = new Label("You can't sign in right now. Please contact customer service to get your account unblocked.");
+        text.getStyleClass().add("blocked-text");
+        text.setWrapText(true);
+        Label phone = new Label("\u260e  " + StaffData.SUPPORT_PHONE);
+        phone.setId("blocked-phone");
+        phone.getStyleClass().add("blocked-phone");
+        VBox box = new VBox(8, head, text, phone);
+        box.setId("login-blocked");
+        box.getStyleClass().add("blocked-notice");
+        box.setVisible(false);
+        box.setManaged(false);
+        return box;
+    }
+
+    /** Returns the role for a matching username + password, or null (also null for blocked accounts). */
     static Role identify(String username, String password) {
+        if (StaffData.isBlocked(username)) return null;   // the admin blocked this account
+        return credentialsRole(username, password);
+    }
+
+    /** The role for a matching username + password, ignoring blocks. */
+    static Role credentialsRole(String username, String password) {
         String user = username == null ? "" : username.trim().toLowerCase();
         String pass = password == null ? "" : password;
         if (StaffData.loginRemoved(user)) return null;   // the admin removed this account
@@ -548,6 +599,7 @@ public class LoginPanel extends StackPane {
             case "customer" -> pass.equals("customer123") ? Role.CUSTOMER : null;
             case "receptionist" -> pass.equals("reception123") ? Role.RECEPTIONIST : null;
             case "admin" -> pass.equals("admin123") ? Role.ADMIN : null;
+            case "manager" -> pass.equals("manager123") ? Role.MANAGER : null;
             case "staff" -> pass.equals("staff123") ? Role.EMPLOYEE : null;
             default -> null;
         };
@@ -588,7 +640,7 @@ public class LoginPanel extends StackPane {
     }
 
     private static boolean identifyName(String u) {
-        return u.equals("customer") || u.equals("receptionist") || u.equals("admin") || u.equals("staff")
+        return u.equals("customer") || u.equals("receptionist") || u.equals("admin") || u.equals("staff") || u.equals("manager")
                 || StaffData.CREATED.containsKey(u);
     }
 

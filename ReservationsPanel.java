@@ -94,6 +94,8 @@ public class ReservationsPanel extends VBox {
         table.getColumns().add(Ui.column("Check-out", 110, r -> r.checkOut));
         table.getColumns().add(Ui.statusColumn("Status", 120, r -> r.status));
         table.getColumns().add(Ui.column("Approval", 130, r -> r.approved ? "Approved" : "Pending approval"));
+        table.getColumns().add(Ui.column("Handled by", 140, r -> r.handledBy == null || r.handledBy.isBlank()
+                ? (r.account != null && !r.account.isBlank() ? "Online" : "\u2014") : r.handledBy));
         table.getColumns().add(Ui.column("Requests", 200, r -> r.requests == null || r.requests.isBlank() ? "\u2014" : r.requests));
         table.setPrefHeight(460);
         table.setMinHeight(380);
@@ -143,6 +145,7 @@ public class ReservationsPanel extends VBox {
             return;
         }
         r.approved = true;
+        if (r.handledBy == null || r.handledBy.isBlank()) r.handledBy = HotelData.deskUser;   // the receptionist who approved it
         DataStore.save();
         refreshTable();
         Ui.message(this, "Reservation #" + r.id + " approved. The guest can now pay online from their receipt.");

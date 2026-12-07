@@ -28,7 +28,7 @@ public class AnnouncementBar extends StackPane {
     public AnnouncementBar(Main main) {
         this.main = main;
         getStyleClass().add("announcement");
-        boolean admin = main.getRole() == Role.ADMIN;
+        boolean admin = main.getRole() == Role.ADMIN || main.getRole() == Role.MANAGER;
 
         SVGPath icon = new SVGPath();
         icon.setContent(MEGAPHONE);
@@ -73,7 +73,7 @@ public class AnnouncementBar extends StackPane {
 
     private void refresh() {
         String msg = StaffData.announcement == null ? "" : StaffData.announcement.trim();
-        boolean admin = main.getRole() == Role.ADMIN;
+        boolean admin = main.getRole() == Role.ADMIN || main.getRole() == Role.MANAGER;
         boolean show = !hidden && (!msg.isEmpty() || admin);
         setVisible(show);
         setManaged(show);

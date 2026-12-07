@@ -38,6 +38,12 @@ public class MessagesPanel extends VBox {
     private String tab = "Team";
     /** Admin: the Groups tab shows deleted groups (history) instead of the live ones. */
     private boolean showHistory;
+    /** Feedback tab (receptionist, manager, admin): feedback shows here like a chat list. */
+    private FeedbackStore.Feedback openFeedback;
+    private final VBox feedbackPane = new VBox(14);
+    private FeedbackPanel feedbackHelper;
+    private HBox body;
+    private VBox rightCard;
     private final java.util.Map<String, ToggleButton> tabButtons = new java.util.LinkedHashMap<>();
 
     private static final String SEND = "M2,21 L23,12 2,3 2,10 17,12 2,14 Z";
@@ -65,15 +71,19 @@ public class MessagesPanel extends VBox {
         top.setAlignment(Pos.CENTER_LEFT);
         search.setPromptText("Search chats or people");
         search.getStyleClass().add("chat-search");
-        search.textProperty().addListener((obs, o, n) -> refreshList());
+        search.textProperty().addListener((obs, o, n) -> {
+            if (tab.equals("Feedback")) showFeedbackTab();
+            else refreshList();
+        });
         ScrollPane listScroll = new ScrollPane(chatList);
         listScroll.setFitToWidth(true);
         listScroll.setHbarPolicy(ScrollPane.ScrollBarPolicy.NEVER);
         listScroll.getStyleClass().add("chat-scroll");
         VBox.setVgrow(listScroll, Priority.ALWAYS);
         HBox tabs = new HBox(6);
+        tabs.setAlignment(Pos.CENTER_LEFT);
         ToggleGroup tabGroup = new ToggleGroup();
-        for (String t : new String[]{"Team", "Groups", "Customers"}) {
+        for (String t : new String[]{"Team", "Groups", "Customers", "Feedback"}) {
             ToggleButton b = new ToggleButton(t);
             b.getStyleClass().add("filter-chip");
             b.setToggleGroup(tabGroup);
@@ -94,11 +104,23 @@ public class MessagesPanel extends VBox {
         if (!MessageStore.answersGuests(me)) {
             tabs.getChildren().remove(tabButtons.remove("Customers"));
         }
+        // Feedback tab: receptionists, managers and the admin.
+        Role r0 = main.getRole();
+        if (r0 != Role.RECEPTIONIST && r0 != Role.MANAGER && r0 != Role.ADMIN) {
+            tabs.getChildren().remove(tabButtons.remove("Feedback"));
+        }
+        // One fixed line of tabs that share the width (smaller chips so four fit).
+        tabs.getStyleClass().add("chat-tabs");
+        tabs.setSpacing(4);
+        for (Node n : tabs.getChildren()) {
+            HBox.setHgrow(n, Priority.ALWAYS);
+            ((Region) n).setMaxWidth(Double.MAX_VALUE);
+        }
         VBox left = new VBox(12, top, tabs, search, listScroll);
         left.getStyleClass().addAll("apple-card", "chat-list-card");
-        left.setPrefWidth(320);
-        left.setMinWidth(280);
-        left.setMaxWidth(340);
+        left.setPrefWidth(350);
+        left.setMinWidth(330);
+        left.setMaxWidth(360);
 
         // ---------- Right: open chat ----------
         chatAvatar.getStyleClass().add("chat-head-avatar");
@@ -181,7 +203,10 @@ public class MessagesPanel extends VBox {
         right.getStyleClass().addAll("apple-card", "chat-open-card");
         HBox.setHgrow(right, Priority.ALWAYS);
 
-        HBox body = new HBox(16, left, right);
+        rightCard = right;
+        feedbackPane.getStyleClass().addAll("apple-card", "chat-open-card", "msg-feedback-pane");
+        HBox.setHgrow(feedbackPane, Priority.ALWAYS);
+        body = new HBox(16, left, right);
         body.setPrefHeight(620);
         body.setMinHeight(520);
         VBox.setVgrow(body, Priority.ALWAYS);
@@ -195,6 +220,12 @@ public class MessagesPanel extends VBox {
     // =================================================================
 
     public void refreshData() {
+        if (tab.equals("Feedback")) {
+            updateTabCounts();
+            showFeedbackTab();
+            return;
+        }
+        if (body.getChildren().contains(feedbackPane)) body.getChildren().set(1, rightCard);
         List<String> ids = inTab();
         if (open == null || !ids.contains(open)) open = ids.isEmpty() ? null : ids.get(0);
         updateTabCounts();
@@ -250,6 +281,9 @@ public class MessagesPanel extends VBox {
             if (MessageStore.isCustom(id) && !member(id)) continue;   // admin view: not counted as unread
             counts.merge(tabOf(id), MessageStore.unread(me, id), Integer::sum);
         }
+        int fresh = 0;
+        for (FeedbackStore.Feedback f : visibleFeedback()) if (f.status.equals("New")) fresh++;
+        counts.put("Feedback", fresh);
         tabButtons.forEach((t, b) -> {
             int n = counts.getOrDefault(t, 0);
             b.setText(n > 0 ? t + " (" + n + ")" : t);
@@ -257,6 +291,10 @@ public class MessagesPanel extends VBox {
     }
 
     private void refreshList() {
+        if (tab.equals("Feedback")) {   // the Feedback tab has its own list
+            showFeedbackTab();
+            return;
+        }
         chatList.getChildren().clear();
         String filter = search.getText() == null ? "" : search.getText().trim().toLowerCase(Locale.ROOT);
         if (tab.equals("Customers") && filter.isEmpty() && MessageStore.isAdmin(me)) {
@@ -419,6 +457,126 @@ public class MessagesPanel extends VBox {
         return row;
     }
 
+    // =================================================================
+    // Feedback tab
+    // =================================================================
+
+    /** Receptionists see guest feedback; managers and the admin also see (anonymous) staff feedback. */
+    private List<FeedbackStore.Feedback> visibleFeedback() {
+        Role r = main.getRole();
+        if (r == Role.RECEPTIONIST) return FeedbackStore.customers();
+        if (r == Role.MANAGER || r == Role.ADMIN) return new java.util.ArrayList<>(FeedbackStore.ALL);
+        return List.of();
+    }
+
+    private void showFeedbackTab() {
+        if (feedbackHelper == null) {
+            feedbackHelper = new FeedbackPanel(main);
+            feedbackHelper.onChange = this::refreshData;
+        }
+        if (!body.getChildren().contains(feedbackPane)) body.getChildren().set(1, feedbackPane);
+        String filter = search.getText() == null ? "" : search.getText().trim().toLowerCase(Locale.ROOT);
+        List<FeedbackStore.Feedback> list = new java.util.ArrayList<>();
+        for (FeedbackStore.Feedback f : visibleFeedback()) {
+            String hay = (FeedbackPanel.senderFor(f, main.getRole()) + " " + f.topic + " " + f.text).toLowerCase(Locale.ROOT);
+            if (filter.isEmpty() || hay.contains(filter)) list.add(f);
+        }
+        if (openFeedback == null || !list.contains(openFeedback)) openFeedback = list.isEmpty() ? null : list.get(0);
+
+        chatList.getChildren().clear();
+        // Two sections: customers, then staff (staff and receptionists together).
+        for (boolean staffSection : new boolean[]{false, true}) {
+            List<FeedbackStore.Feedback> part = new java.util.ArrayList<>();
+            for (FeedbackStore.Feedback f : list) if (f.fromStaff == staffSection) part.add(f);
+            if (part.isEmpty()) continue;
+            int fresh = 0;
+            for (FeedbackStore.Feedback f : part) if (f.status.equals("New")) fresh++;
+            Label h = new Label((staffSection ? "STAFF" : "CUSTOMERS") + "  \u00b7  " + part.size()
+                    + (fresh > 0 ? "  \u00b7  " + fresh + " new" : ""));
+            h.getStyleClass().addAll("chat-section-label", staffSection ? "fb-section-staff" : "fb-section-cust");
+            chatList.getChildren().add(h);
+            for (FeedbackStore.Feedback f : part) chatList.getChildren().add(feedbackRow(f));
+        }
+        if (list.isEmpty()) {
+            Label none = new Label(filter.isEmpty() ? "No feedback yet." : "Nothing matches.");
+            none.getStyleClass().add("summary-muted");
+            none.setPadding(new Insets(10, 6, 6, 6));
+            chatList.getChildren().add(none);
+        }
+
+        feedbackPane.getChildren().clear();
+        Label head = new Label("Feedback");
+        head.getStyleClass().add("summary-room");
+        Label note = new Label(main.getRole() == Role.ADMIN
+                ? "You see guests' names. Staff feedback is always anonymous."
+                : main.getRole() == Role.MANAGER ? "Guests and staff are shown as anonymous."
+                : "Guests are shown as anonymous. Only the administrator sees names.");
+        note.getStyleClass().add("summary-muted");
+        Button all = new Button("Open full Feedback page");
+        all.getStyleClass().add("mg-btn");
+        all.setOnAction(e -> main.showPage("Feedback"));
+        Region g = new Region();
+        HBox.setHgrow(g, Priority.ALWAYS);
+        HBox top = new HBox(10, new VBox(1, head, note), g, all);
+        top.setAlignment(Pos.CENTER_LEFT);
+        top.getStyleClass().add("chat-head");
+        feedbackPane.getChildren().add(top);
+        if (openFeedback != null) {
+            ScrollPane scroll = new ScrollPane(feedbackHelper.cardFor(openFeedback));
+            scroll.setFitToWidth(true);
+            scroll.setHbarPolicy(ScrollPane.ScrollBarPolicy.NEVER);
+            scroll.getStyleClass().add("chat-scroll");
+            scroll.setPadding(new Insets(4, 16, 16, 16));
+            VBox.setVgrow(scroll, Priority.ALWAYS);
+            feedbackPane.getChildren().add(scroll);
+        } else {
+            Label empty = new Label("Pick feedback on the left to read it and reply.");
+            empty.getStyleClass().add("summary-muted");
+            empty.setPadding(new Insets(20));
+            feedbackPane.getChildren().add(empty);
+        }
+    }
+
+    private Node feedbackRow(FeedbackStore.Feedback f) {
+        String who = FeedbackPanel.senderFor(f, main.getRole());
+        boolean anon = who.startsWith("Anonymous");
+        String[] p = who.split("\\s+");
+        Label avatar = new Label(anon ? "?" : (p[0].substring(0, 1) + (p.length > 1 ? p[p.length - 1].substring(0, 1) : "")).toUpperCase());
+        avatar.getStyleClass().addAll("fb-avatar", f.fromStaff ? "fb-avatar-staff" : "fb-avatar-cust");
+        avatar.setMinSize(44, 44);
+        avatar.setMaxSize(44, 44);
+        avatar.setAlignment(Pos.CENTER);
+        Label name = new Label(who);
+        name.getStyleClass().add("chat-row-name");
+        Label tag = new Label(f.fromStaff ? "Staff" : "Customer");
+        tag.getStyleClass().addAll("fb-group-tag", f.fromStaff ? "fb-group-staff" : "fb-group-cust");
+        name.setGraphic(tag);
+        name.setContentDisplay(ContentDisplay.RIGHT);
+        name.setGraphicTextGap(6);
+        Label preview = new Label(f.topic + " \u00b7 " + f.text);
+        HBox starRow = new HBox(FeedbackPanel.starsLabel(f.rating));
+        preview.getStyleClass().add("chat-row-preview");
+        preview.setMaxWidth(190);
+        VBox words = new VBox(2, name, starRow, preview);
+        HBox.setHgrow(words, Priority.ALWAYS);
+        Label date = new Label(f.at.split(",")[0]);
+        date.getStyleClass().add("chat-time");
+        Label isNew = new Label("New");
+        isNew.getStyleClass().add("chat-unread");
+        isNew.setVisible(f.status.equals("New"));
+        isNew.setManaged(isNew.isVisible());
+        VBox side = new VBox(4, date, isNew);
+        side.setAlignment(Pos.TOP_RIGHT);
+        HBox row = new HBox(12, avatar, words, side);
+        row.setAlignment(Pos.CENTER_LEFT);
+        row.getStyleClass().add("chat-row");
+        if (f == openFeedback) row.getStyleClass().add("selected");
+        if (f.status.equals("New") && f != openFeedback) row.getStyleClass().add("unread");
+        row.setId("feedback-row-" + f.id);
+        row.setOnMouseClicked(e -> { openFeedback = f; showFeedbackTab(); });
+        return row;
+    }
+
     /** Open a chat from another page (e.g. Team › Message). */
     public void openConversation(String id) {
         tab = tabOf(id);
@@ -441,6 +599,7 @@ public class MessagesPanel extends VBox {
     // =================================================================
 
     private void showChat() {
+        if (body != null && body.getChildren().contains(feedbackPane)) body.getChildren().set(1, rightCard);   // back from Feedback
         messages.getChildren().clear();
         if (open == null) {
             chatTitle.setText("Messages");

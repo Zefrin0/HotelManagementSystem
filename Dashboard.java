@@ -81,6 +81,7 @@ public class Dashboard extends VBox {
         getStyleClass().addAll("apple-page", "dashboard");
         setSpacing(22);
         boolean admin = main.getRole() == Role.ADMIN;
+        boolean manager = main.getRole() == Role.MANAGER;
 
         // ---------- Banner ----------
         LoginBackground lobby = new LoginBackground("/lobby.jpg", "/login-bg-1.jpg");
@@ -88,11 +89,13 @@ public class Dashboard extends VBox {
         shade.getStyleClass().add("history-hero-shade");
         shade.setMouseTransparent(true);
         Label date = new Label(LocalDate.now().format(DateTimeFormatter.ofPattern("EEEE, d MMMM yyyy", Locale.ENGLISH)).toUpperCase()
-                + "  \u00b7  " + (admin ? "ADMINISTRATION" : "FRONT DESK"));
+                + "  \u00b7  " + (admin ? "ADMINISTRATION" : manager ? "MANAGEMENT" : "FRONT DESK"));
         date.getStyleClass().add("lobby-eyebrow");
         greeting.getStyleClass().add("history-hero-title");
         Label sub = new Label(admin
                 ? "Today's overview of the hotel: room status, guest movement and revenue."
+                : manager
+                ? "Today's operations at a glance: guests, rooms, revenue and the team on shift. Targets, roster and handover notes are in Manager hub."
                 : "Today's overview of the front desk: arrivals, departures and booking requests awaiting approval.");
         sub.getStyleClass().add("history-hero-sub");
         sub.setWrapText(true);
@@ -104,6 +107,11 @@ public class Dashboard extends VBox {
             quick.getChildren().addAll(
                     action("Manage rooms", () -> main.showPage("Rooms")),
                     action("View reports", () -> main.showPage("Reports")));
+        } else if (manager) {
+            quick.getChildren().addAll(
+                    action("Open Manager hub", () -> main.showPage("Manager")),
+                    action("View reports", () -> main.showPage("Reports")),
+                    action("Team", () -> main.showPage("Team")));
         } else {
             quick.getChildren().addAll(
                     action("Review booking requests", () -> main.showPage("Reservations")),
@@ -132,12 +140,12 @@ public class Dashboard extends VBox {
                 tile(I_CHECK, "Available", availableRooms, "tone-green"),
                 tile(I_CAL, "Reserved", reservedRooms, "tone-amber"),
                 tile(I_DOOR, "Occupied", occupiedRooms, "tone-blue"));
-        Label todayTitle = sectionTitle(admin ? "Today" : "Today at the front desk");
+        Label todayTitle = sectionTitle(admin ? "Today" : manager ? "Today in the hotel" : "Today at the front desk");
         FlowPane todayTiles = new FlowPane(12, 12,
                 tile(I_BELL, "Pending approvals", pending, "tone-amber"),
                 tile(I_IN, "Arrivals today", arrivals, "tone-green"),
                 tile(I_OUT, "Departures today", departures, "tone-blue"));
-        if (admin) {
+        if (admin || manager) {
             todayTiles.getChildren().addAll(
                     tile(I_MONEY, "Revenue in " + LocalDate.now().getYear(), yearRevenue, "tone-accent"),
                     tile(I_MONEY, "All recorded", revenue, "tone-neutral"));
@@ -146,11 +154,11 @@ public class Dashboard extends VBox {
         // ---------- Mini graphs ----------
         Label trendTitle = sectionTitle("Trends  \u00b7  last 6 months");
         HBox trends = new HBox(16, sparkCard("Bookings", bookingsNow, bookingsDelta, bookingsSpark, sparkMonths),
-                sparkCard(admin ? "Booking revenue" : "Booking value", revenueNow, revenueDelta, revenueSpark, sparkMonths2));
+                sparkCard(admin || manager ? "Booking revenue" : "Booking value", revenueNow, revenueDelta, revenueSpark, sparkMonths2));
         for (Node n : trends.getChildren()) HBox.setHgrow(n, Priority.ALWAYS);
 
         // ---------- Team ----------
-        Label teamTitle = sectionTitle(admin ? "Team" : "Team on shift");
+        Label teamTitle = sectionTitle(admin || manager ? "Team" : "Team on shift");
         Node team = teamCard();
         Label requestsTitle = timeOffTitle;
         requestsTitle.setText("Time-off requests");
@@ -168,7 +176,7 @@ public class Dashboard extends VBox {
         VBox offCard = new VBox(10, new VBox(2, requestsTitle, requestsSub), timeOffList, recordBox);
         offCard.getStyleClass().add("apple-card");
         timeOffCard = offCard;
-        boolean showRequests = main.getRole() == Role.ADMIN;
+        boolean showRequests = leads();
         offCard.setVisible(showRequests);
         offCard.setManaged(showRequests);
 
@@ -345,7 +353,7 @@ public class Dashboard extends VBox {
         int limit = teamExpanded ? matches.size() : Math.min(TEAM_SHOWN, matches.size());
         for (int i = 0; i < limit; i++) {
             StaffData.Staff s = matches.get(i);
-            teamList.getChildren().add(staffRow(s, s.status(now), main.getRole() == Role.ADMIN));
+            teamList.getChildren().add(staffRow(s, s.status(now), leads()));
         }
         if (matches.size() > TEAM_SHOWN) {
             Button more = new Button(teamExpanded ? "See less" : "See more (" + (matches.size() - TEAM_SHOWN) + " more)");
@@ -372,7 +380,12 @@ public class Dashboard extends VBox {
 
     /** A staff row with the admin's controls (status menu, Set day off) for other pages, e.g. Team. */
     Node staffRowFor(StaffData.Staff s) {
-        return staffRow(s, s.status(LocalTime.now()), main.getRole() == Role.ADMIN);
+        return staffRow(s, s.status(LocalTime.now()), leads());
+    }
+
+    /** Admin and manager can change staff statuses, set days off and answer time-off requests. */
+    private boolean leads() {
+        return main.getRole() == Role.ADMIN || main.getRole() == Role.MANAGER;
     }
 
     private Node staffRow(StaffData.Staff s, String status, boolean canEdit) {
@@ -707,7 +720,7 @@ public class Dashboard extends VBox {
         // Staff logins: built-in demo ones (unless removed) and the ones the admin added
         java.util.List<Node> staffRows = new java.util.ArrayList<>();
         int staffCount = 0, customerCount = 0;
-        String[][] demoStaff = {{"admin", "Administrator"}, {"receptionist", "Receptionist"}, {"staff", "Staff"}};
+        String[][] demoStaff = {{"admin", "Administrator"}, {"manager", "Manager"}, {"receptionist", "Receptionist"}, {"staff", "Staff"}};
         for (String[] d : demoStaff) {
             if (StaffData.loginRemoved(d[0])) continue;
             String who = StaffData.ACCOUNTS.get(d[0]);
@@ -788,7 +801,9 @@ public class Dashboard extends VBox {
             if (w.startsWith("deleted")) return "Deleted";
             if (w.startsWith("removed the status")) return "Status";
             if (w.startsWith("removed")) return "Removed";
-            if (w.startsWith("created") || w.startsWith("restored")) return "Accounts";
+            if (w.startsWith("created") || w.startsWith("restored") || w.startsWith("blocked") || w.startsWith("unblocked")
+                    || w.startsWith("set a new password")) return "Accounts";
+            if (w.startsWith("cancelled")) return "Removed";
             if (w.contains("day off") || w.startsWith("requested") || w.contains("pending") || w.contains("approved") || w.contains("declined")) return "Time off";
             if (w.contains("→")) return "Status";
             return "Other";
@@ -1063,6 +1078,7 @@ public class Dashboard extends VBox {
             case RECEPTIONIST -> "Receptionist";
             case EMPLOYEE -> "Staff";
             case CUSTOMER -> "Customer";
+            case MANAGER -> "Manager";
         };
     }
 
@@ -1302,18 +1318,59 @@ public class Dashboard extends VBox {
     }
 
     void removeAccount(String username, String name, String role, boolean demo) {
+        java.util.List<HotelData.Reservation> open = role.equals("Customer") ? openBookings(username) : java.util.List.of();
+        String bookings = open.isEmpty() ? "They have no upcoming bookings."
+                : "Their " + open.size() + (open.size() == 1 ? " upcoming booking" : " upcoming bookings")
+                  + " (#" + open.stream().map(r -> String.valueOf(r.id)).collect(java.util.stream.Collectors.joining(", #"))
+                  + ") will be cancelled.";
         if (!Ui.confirm(owner(), "Remove account", "Remove " + name + "'s account (@" + username + ")? "
-                + (role.equals("Customer") ? "They won't be able to sign in. Their bookings stay in the records."
+                + (role.equals("Customer") ? "They won't be able to sign in. " + bookings
                         : "They disappear from the team list, time off and chats, and can't sign in.")
                 + " Their data is kept under Removed, where you can restore it.")) return;
         if (role.equals("Customer")) {
             String pass = demo ? "customer123" : LoginPanel.customerAccounts().remove(username);
             StaffData.removeCustomer(username, pass, demo, adminName());
+            for (HotelData.Reservation r : open) HotelData.updateReservationStatus(r.id, "Cancelled");
         } else {
             StaffData.removePerson(name, adminName());
         }
+        StaffData.unblock(username);
         StaffData.logActivity(adminName(), "Removed the " + role.toLowerCase() + " account @" + username + " (" + name + ")");
+        if (!open.isEmpty()) {
+            StaffData.logActivity(adminName(), "Cancelled " + open.size() + (open.size() == 1 ? " booking" : " bookings")
+                    + " of @" + username + " because the account was removed (#"
+                    + open.stream().map(r -> String.valueOf(r.id)).collect(java.util.stream.Collectors.joining(", #")) + ")");
+        }
         afterRemove(name);
+    }
+
+    /** A customer's bookings that haven't started yet (not checked in, checked out or cancelled). */
+    static java.util.List<HotelData.Reservation> openBookings(String username) {
+        java.util.List<HotelData.Reservation> list = new java.util.ArrayList<>();
+        for (HotelData.Reservation r : HotelData.bookingsForAccount(username)) {
+            String s = r.status == null ? "" : r.status;
+            if (s.equalsIgnoreCase("Cancelled") || s.equalsIgnoreCase("Checked In") || s.equalsIgnoreCase("Checked Out")) continue;
+            list.add(r);
+        }
+        return list;
+    }
+
+    /** Block or unblock an account. A blocked person keeps their data but can't sign in. */
+    void toggleBlock(String username, String name) {
+        boolean blocked = StaffData.isBlocked(username);
+        if (blocked) {
+            if (!Ui.confirm(owner(), "Unblock account", "Unblock " + name + " (@" + username + ")? They can sign in again right away.")) return;
+            StaffData.unblock(username);
+            StaffData.logActivity(adminName(), "Unblocked the account @" + username + " (" + name + ")");
+        } else {
+            if (!Ui.confirm(owner(), "Block account", "Block " + name + " (@" + username + ")? They can't sign in until you unblock them. "
+                    + "The sign-in screen tells them to call customer service at " + StaffData.SUPPORT_PHONE
+                    + ". Their bookings and data stay as they are.")) return;
+            StaffData.block(username, adminName());
+            StaffData.logActivity(adminName(), "Blocked the account @" + username + " (" + name + ")");
+        }
+        DataStore.save();
+        refreshAccounts();
     }
 
     void createAccount() {
@@ -1327,7 +1384,7 @@ public class Dashboard extends VBox {
         pass.setId("account-password");
         pass.setPromptText("At least 6 characters");
         javafx.scene.control.ComboBox<String> type = new javafx.scene.control.ComboBox<>();
-        type.getItems().addAll("Staff", "Receptionist", "Administrator", "Customer");
+        type.getItems().addAll("Staff", "Receptionist", "Manager", "Administrator", "Customer");
         type.setValue("Staff");
         type.setId("account-type");
         javafx.scene.control.TextField job = new javafx.scene.control.TextField("Housekeeping");
@@ -1350,6 +1407,7 @@ public class Dashboard extends VBox {
             shiftField.setManaged(staff);
             if ("Receptionist".equals(b)) job.setText("Receptionist");
             else if ("Administrator".equals(b)) job.setText("Manager");
+            else if ("Manager".equals(b)) job.setText("Operations Manager");
             else if ("Staff".equals(b) && (job.getText().equals("Receptionist") || job.getText().equals("Manager"))) job.setText("Housekeeping");
         });
         for (Region r : java.util.List.of(name, user, pass, type, job, shift)) r.setMaxWidth(Double.MAX_VALUE);
@@ -1388,7 +1446,8 @@ public class Dashboard extends VBox {
         if (kind.equals("Customer")) {
             LoginPanel.customerAccounts().put(u, pass.getText());
         } else {
-            Role role = kind.equals("Receptionist") ? Role.RECEPTIONIST : kind.equals("Administrator") ? Role.ADMIN : Role.EMPLOYEE;
+            Role role = kind.equals("Receptionist") ? Role.RECEPTIONIST : kind.equals("Administrator") ? Role.ADMIN
+                    : kind.equals("Manager") ? Role.MANAGER : Role.EMPLOYEE;
             StaffData.addAccount(new StaffData.Account(u, pass.getText(), full, job.getText().trim(), shift.getValue(), role, adminName()));
         }
         StaffData.logActivity(adminName(), "Created the " + kind.toLowerCase() + " account @" + u
@@ -1789,7 +1848,8 @@ public class Dashboard extends VBox {
         int hour = LocalTime.now().getHour();
         String part = hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
         StaffData.Staff me = StaffData.forAccount(main.getSignedInUser());
-        String who = me != null ? me.name().split(" ")[0] : main.getRole() == Role.ADMIN ? "Administrator" : "Front desk";
+        String who = me != null ? me.name().split(" ")[0] : main.getRole() == Role.ADMIN ? "Administrator"
+                : main.getRole() == Role.MANAGER ? "Manager" : "Front desk";
         greeting.setText(part + ", " + who + ".");
 
         LocalDate today = LocalDate.now();
@@ -1804,7 +1864,7 @@ public class Dashboard extends VBox {
         availableRooms.setText(String.valueOf(HotelData.countRooms("Available")));
         reservedRooms.setText(String.valueOf(HotelData.countRooms("Reserved")));
         occupiedRooms.setText(String.valueOf(HotelData.countRooms("Occupied")));
-        if (main.getRole() == Role.ADMIN) {
+        if (leads()) {
             for (StaffData.Absence a : StaffData.ABSENCES) if (a.status.equals("Pending")) waiting++;
         }
         pending.setText(String.valueOf(waiting));

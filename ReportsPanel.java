@@ -69,6 +69,12 @@ public class ReportsPanel extends VBox {
     private final VBox topRooms = new VBox(4);
     private final VBox typeLegend = new VBox(10);
     private final VBox statusLegend = new VBox(10);
+    // People: front-desk sales, team performance, returning customers
+    private final VBox salesBody = new VBox(6);
+    private final VBox teamBody = new VBox(6);
+    private final VBox guestBody = new VBox(6);
+    private final javafx.scene.control.TextField teamSearch = new javafx.scene.control.TextField();
+    private boolean allGuests;
     private static final String[] PALETTE = {"#2bb3a3", "#0a84ff", "#ff9f0a", "#bf5af2", "#ff453a", "#8e8e93"};
 
     public ReportsPanel(Main main) {
@@ -167,7 +173,24 @@ public class ReportsPanel extends VBox {
         HBox.setHgrow(topCard, Priority.ALWAYS);
         HBox.setHgrow(nowCard, Priority.ALWAYS);
 
-        getChildren().addAll(header, kpis, revenueCard, bookingsCard, pies, bottom);
+        // ---------- People ----------
+        salesBody.setId("report-front-desk-sales");
+        teamBody.setId("report-team-performance");
+        guestBody.setId("report-returning-customers");
+        teamSearch.setPromptText("Search name, job or department");
+        teamSearch.getStyleClass().add("team-search");
+        teamSearch.setPrefWidth(240);
+        teamSearch.setMaxWidth(240);
+        teamSearch.textProperty().addListener((o, a, b) -> PeopleReports.fillTeam(teamBody, year, b));
+        Node salesCard = card("Front desk sales", "Bookings each receptionist made or approved, and payments they took at the desk", salesBody);
+        Node teamCard = card("Team performance", "Every team member's attendance and work this year. Customers are not included",
+                new VBox(12, teamSearch, teamBody));
+        Node guestCard = card("Returning customers", "Guests who keep booking: how often, how long and how much", guestBody);
+        salesCard.setId("card-front-desk-sales");
+        teamCard.setId("card-team-performance");
+        guestCard.setId("card-returning-customers");
+
+        getChildren().addAll(header, kpis, revenueCard, bookingsCard, pies, bottom, salesCard, teamCard, guestCard);
         sceneProperty().addListener((obs, o, sc) -> { if (sc != null) Platform.runLater(this::colourCharts); });
         refreshData();
 
@@ -201,6 +224,7 @@ public class ReportsPanel extends VBox {
         if (!revenue.getStyleClass().contains("report-revenue")) revenue.getStyleClass().add("report-revenue");
 
         yearLabel.setText(String.valueOf(year));
+        refreshPeople();
 
         // KPIs
         double[] y = HotelData.yearSummary(year);
@@ -440,14 +464,14 @@ public class ReportsPanel extends VBox {
         for (int m = 0; m < 12; m++) {
             String label = Month.of(m + 1).getDisplayName(TextStyle.SHORT, Locale.ENGLISH);
             Label name = new Label(label);
-            name.getStyleClass().add("strip-month");
+            name.getStyleClass().add("rev-month");
             Label value = new Label(m <= lastMonth ? shortMoney(monthValue[m]) : "\u2014");
-            value.getStyleClass().add("strip-value");
+            value.getStyleClass().add("rev-value");
             Label change = new Label();
-            change.getStyleClass().add("strip-change");
+            change.getStyleClass().add("rev-change");
             VBox cell = new VBox(2, name, value, change);
             cell.setAlignment(Pos.CENTER);
-            cell.getStyleClass().add("strip-cell");
+            cell.getStyleClass().add("rev-cell");
             cell.setId("strip-" + label.toLowerCase());
             HBox.setHgrow(cell, Priority.ALWAYS);
             cell.setMaxWidth(Double.MAX_VALUE);
@@ -468,6 +492,13 @@ public class ReportsPanel extends VBox {
             monthStrip.getChildren().add(cell);
         }
         selectMonth(selectedMonth);
+    }
+
+    /** Front-desk sales, team performance and returning customers for the chosen year. */
+    private void refreshPeople() {
+        PeopleReports.fillSales(salesBody, year);
+        PeopleReports.fillTeam(teamBody, year, teamSearch.getText());
+        PeopleReports.fillReturning(guestBody, year, allGuests, () -> { allGuests = !allGuests; refreshPeople(); });
     }
 
     /** % change versus the month before (NaN when there is nothing to compare). */

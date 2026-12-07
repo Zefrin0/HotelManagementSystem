@@ -51,6 +51,8 @@ public class TopBar extends HBox {
     private static final String ICON_BOOK = "M4,5 h16 a1,1 0 0,1 1,1 v14 a1,1 0 0,1 -1,1 H4 a1,1 0 0,1 -1,-1 V6 a1,1 0 0,1 1,-1 Z "
             + "M5,10 v9 h14 v-9 Z M7,2 h2 v5 h-2 Z M15,2 h2 v5 h-2 Z M7,12 h3 v3 h-3 Z";
     private static final String ICON_DASH = "M3,3 h8 v10 h-8 Z M13,3 h8 v6 h-8 Z M13,11 h8 v10 h-8 Z M3,15 h8 v6 h-8 Z";
+    private static final String ICON_CASE = "M9,3 h6 a2,2 0 0,1 2,2 v2 h3 a2,2 0 0,1 2,2 v10 a2,2 0 0,1 -2,2 H4 a2,2 0 0,1 -2,-2 V9 a2,2 0 0,1 2,-2 h3 V5 a2,2 0 0,1 2,-2 Z M9,5 v2 h6 V5 Z M2,12 h20 v1.6 H2 Z";
+    private static final String ICON_STAR = "M12,2.5 l2.9,6 6.6,0.9 -4.8,4.6 1.2,6.5 L12,17.4 6.1,20.5 7.3,14 2.5,9.4 9.1,8.5 Z";
     private static final String ICON_KEY = "M15,2 a6,6 0 1,1 -5.2,9 L3,17.8 V21 h3.5 v-2 h2 v-2 h2 l1.3,-1.3 A6,6 0 0,1 15,2 Z "
             + "M16,5 a2,2 0 1,0 0.01,0 Z";
     private static final String ICON_ACCOUNT =
@@ -77,15 +79,34 @@ public class TopBar extends HBox {
     // Customer
     // =================================================================
 
+    /** Name shown top-left: the team member's name, or the customer's username. */
+    private String displayName() {
+        String user = main.getSignedInUser() == null ? "" : main.getSignedInUser().trim();
+        StaffData.Staff person = StaffData.forAccount(user);
+        if (person != null) return person.name();
+        StaffData.Account account = StaffData.CREATED.get(user.toLowerCase());
+        if (account != null && account.name != null && !account.name.isBlank()) return account.name;
+        if (user.equalsIgnoreCase("customer")) return "Demo customer";
+        if (!user.isEmpty()) return user;
+        return "Senior Developers";
+    }
+
     private void buildCustomerBar() {
         // ---- Left: logo mark + two-line name ----
-        Label mark = new Label("SD");
+        // The signed-in person's name and initials (staff: their team name; customers: their username).
+        String who = displayName();
+        String[] parts = who.trim().split("\\s+");
+        String initials = (parts[0].substring(0, 1) + (parts.length > 1 ? parts[parts.length - 1].substring(0, 1) : "")).toUpperCase();
+        Label mark = new Label(initials);
         mark.getStyleClass().add("brand-mark");
         mark.setMinSize(34, 34);
         mark.setPrefSize(34, 34);
         mark.setAlignment(Pos.CENTER);
-        Label name = new Label("Senior Developers");
+        Label name = new Label(who);
         name.getStyleClass().add("brand-name");
+        name.setId("brand-user-name");
+        name.setMaxWidth(190);   // long names end with "…" instead of pushing the tabs
+        name.setTooltip(new Tooltip(who));
         Label sub = new Label("HOTEL");
         sub.getStyleClass().add("brand-sub");
         VBox words = new VBox(0, name, sub);
@@ -100,8 +121,10 @@ public class TopBar extends HBox {
 
         // ---- Middle: segmented tabs with a sliding highlight ----
         boolean customer = main.getRole() == Role.CUSTOMER;
+        if (customer) sub.setText("CUSTOMER");
         if (!customer) sub.setText(switch (main.getRole()) {
             case ADMIN -> "ADMINISTRATOR";
+            case MANAGER -> "MANAGER";
             case EMPLOYEE -> "STAFF";
             default -> "FRONT DESK";
         });
@@ -110,11 +133,13 @@ public class TopBar extends HBox {
             segment.getChildren().addAll(
                     addTab("Rooms", "Rooms", "rooms", ICON_ROOMS),
                     addTab("Book a Room", "Book", "book", ICON_BOOK),
-                    addTab("History", "MyBooking", "my-booking", ICON_HISTORY));
+                    addTab("History", "MyBooking", "my-booking", ICON_HISTORY),
+                    addTab("Feedback", "Feedback", "feedback", ICON_STAR));
         } else if (main.getRole() == Role.EMPLOYEE) {
             segment.getChildren().addAll(
                     addTab("My work", "MyWork", "my-work", ICON_DASH),
-                    addTab("Messages", "Messages", "messages", ICON_CHAT));
+                    addTab("Messages", "Messages", "messages", ICON_CHAT),
+                    addTab("Feedback", "Feedback", "feedback", ICON_STAR));
         } else {
             segment.getChildren().addAll(
                     addTab("Dashboard", "Dashboard", "dashboard", ICON_DASH),
@@ -122,7 +147,12 @@ public class TopBar extends HBox {
             if (main.getRole() == Role.RECEPTIONIST) {
                 segment.getChildren().addAll(
                         addTab("Reservations", "Reservations", "reservations", ICON_BOOK),
-                        addTab("Check-in / out", "Reception", "reception", ICON_KEY));
+                        addTab("Check-in / out", "Reception", "reception", ICON_KEY),
+                        addTab("Feedback", "Feedback", "feedback", ICON_STAR));
+            } else if (main.getRole() == Role.MANAGER) {
+                segment.getChildren().addAll(addTab("Manager hub", "Manager", "manager", ICON_CASE),
+                        addTab("Reports", "Reports", "reports", ICON_CHART),
+                        addTab("Team", "Team", "team", ICON_TEAM));
             } else {
                 segment.getChildren().addAll(addTab("Reports", "Reports", "reports", ICON_CHART),
                         addTab("Team", "Team", "team", ICON_TEAM),
@@ -196,7 +226,7 @@ public class TopBar extends HBox {
             StaffData.Staff person = StaffData.forAccount(main.getSignedInUser());
             Tooltip.install(brand, new Tooltip("Signed in as " + (person != null
                     ? person.name() + " (" + person.job() + ")" : main.getRole().label)));
-            if (main.getRole() == Role.ADMIN || main.getRole() == Role.RECEPTIONIST) {
+            if (main.getRole() == Role.ADMIN || main.getRole() == Role.MANAGER || main.getRole() == Role.RECEPTIONIST) {
                 // Records sits right of the light/dark button and opens its own page.
                 recordsButton = new Button("Records");
                 recordsButton.setId("nav-records");
@@ -208,20 +238,23 @@ public class TopBar extends HBox {
                 hoverGrow(recordsButton, 1.04);
                 recordsButton.setVisible(false);
                 recordsButton.setManaged(false);
-                if (main.getRole() == Role.ADMIN) {
-                    // Admin: one small menu (like a "more" menu) instead of two big buttons.
+                if (main.getRole() == Role.ADMIN || main.getRole() == Role.MANAGER) {
+                    // Admin and manager: one small menu (like a "more" menu) instead of two big buttons.
                     MenuButton more = new MenuButton();
                     more.setId("nav-more");
                     more.getStyleClass().add("top-more");
                     more.setGraphic(barIcon(ICON_CHEVRON, "top-more-icon", 0.7));
-                    more.setTooltip(new Tooltip("Reservations and Records"));
+                    more.setTooltip(new Tooltip("Reservations, Records and Feedback"));
                     MenuItem reservations = new MenuItem("Reservations", barIcon(ICON_BOOK, "menu-icon", 0.6));
                     reservations.setId("nav-admin-reservations");
                     reservations.setOnAction(e -> main.showPage("Reservations"));
                     MenuItem records = new MenuItem("Records", barIcon(ICON_CHART, "menu-icon", 0.6));
                     records.setId("nav-admin-records");
                     records.setOnAction(e -> main.showPage("Records"));
-                    more.getItems().addAll(reservations, records);
+                    MenuItem feedback = new MenuItem("Feedback", barIcon(ICON_STAR, "menu-icon", 0.6));
+                    feedback.setId("nav-admin-feedback");
+                    feedback.setOnAction(e -> main.showPage("Feedback"));
+                    more.getItems().addAll(reservations, records, feedback);
                     recordsButton = null;
                     rightSide = new HBox(8, themeButton, more, back);
                 } else {

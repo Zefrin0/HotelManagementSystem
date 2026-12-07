@@ -20,7 +20,7 @@ public class AccountsPanel extends VBox {
     /** One login shown in the table. */
     private record Row(String name, String username, String type, String detail, String added, boolean demo) { }
 
-    private static final String[] GROUPS = {"All", "Administrators", "Receptionists", "Staff", "Customers", "Removed"};
+    private static final String[] GROUPS = {"All", "Administrators", "Managers", "Receptionists", "Staff", "Customers", "Blocked", "Removed"};
 
     private final Main main;
     private final VBox nav = new VBox(4);
@@ -31,6 +31,7 @@ public class AccountsPanel extends VBox {
     private String group = "All";
     private Button newAccount;
     private final VBox activity = new VBox(6);
+    private final VBox requestSlot = new VBox();   // requests from managers
 
     public AccountsPanel(Main main) {
         this.main = main;
@@ -92,7 +93,7 @@ public class AccountsPanel extends VBox {
         activity.setId("accounts-activity");
         VBox actCard = new VBox(12, new VBox(2, actTitle, actSub), activity);
         actCard.getStyleClass().add("apple-card");
-        getChildren().addAll(header, stats, body, actCard);
+        getChildren().addAll(header, stats, requestSlot, body, actCard);
         refreshData();
     }
 
@@ -103,6 +104,7 @@ public class AccountsPanel extends VBox {
     private static String typeOf(Role role) {
         return switch (role) {
             case ADMIN -> "Administrators";
+            case MANAGER -> "Managers";
             case RECEPTIONIST -> "Receptionists";
             case EMPLOYEE -> "Staff";
             case CUSTOMER -> "Customers";
@@ -112,6 +114,7 @@ public class AccountsPanel extends VBox {
     private static String single(String type) {
         return switch (type) {
             case "Administrators" -> "Administrator";
+            case "Managers" -> "Manager";
             case "Receptionists" -> "Receptionist";
             case "Customers" -> "Customer";
             default -> "Staff";
@@ -121,7 +124,7 @@ public class AccountsPanel extends VBox {
     /** Everyone who can sign in now. */
     private List<Row> activeRows() {
         List<Row> rows = new ArrayList<>();
-        String[][] demos = {{"admin", "ADMIN"}, {"receptionist", "RECEPTIONIST"}, {"staff", "EMPLOYEE"}};
+        String[][] demos = {{"admin", "ADMIN"}, {"manager", "MANAGER"}, {"receptionist", "RECEPTIONIST"}, {"staff", "EMPLOYEE"}};
         for (String[] d : demos) {
             if (StaffData.loginRemoved(d[0])) continue;
             String who = StaffData.ACCOUNTS.get(d[0]);
@@ -141,17 +144,19 @@ public class AccountsPanel extends VBox {
     }
 
     public void refreshData() {
+        requestSlot.getChildren().setAll(AccountRequests.adminCard(main, this::refreshData));
         List<Row> rows = activeRows();
         Map<String, Integer> counts = new LinkedHashMap<>();
         for (String gName : GROUPS) counts.put(gName, 0);
         counts.put("All", rows.size());
         for (Row r : rows) counts.merge(r.type(), 1, Integer::sum);
         counts.put("Removed", StaffData.REMOVED.size());
+        counts.put("Blocked", (int) rows.stream().filter(r -> StaffData.isBlocked(r.username())).count());
 
         // Counter strip
         stats.getChildren().clear();
-        String[][] look = {{"Administrators", "acc-admin"}, {"Receptionists", "acc-recep"}, {"Staff", "acc-staff"},
-                {"Customers", "acc-cust"}, {"Removed", "acc-removed"}};
+        String[][] look = {{"Administrators", "acc-admin"}, {"Managers", "acc-manager"}, {"Receptionists", "acc-recep"}, {"Staff", "acc-staff"},
+                {"Customers", "acc-cust"}, {"Blocked", "acc-blocked"}, {"Removed", "acc-removed"}};
         for (String[] l : look) {
             Label n = new Label(String.valueOf(counts.get(l[0])));
             n.getStyleClass().add("acc-stat-number");
@@ -184,7 +189,7 @@ public class AccountsPanel extends VBox {
             item.setAlignment(Pos.CENTER_LEFT);
             item.getStyleClass().add("acc-nav-item");
             if (gName.equals(group)) item.getStyleClass().add("on");
-            if (gName.equals("Removed")) {
+            if (gName.equals("Blocked")) {
                 Separator line = new Separator();
                 line.setPadding(new Insets(6, 0, 6, 0));
                 nav.getChildren().add(line);
@@ -235,7 +240,8 @@ public class AccountsPanel extends VBox {
         int n = 0;
         String signedIn = main.getSignedInUser();
         for (Row r : activeRows()) {
-            if (!group.equals("All") && !group.equals(r.type())) continue;
+            boolean isBlocked = StaffData.isBlocked(r.username());
+            if (group.equals("Blocked") ? !isBlocked : !group.equals("All") && !group.equals(r.type())) continue;
             if (!q.isEmpty() && !(r.name() + " " + r.username()).toLowerCase(Locale.ROOT).contains(q)) continue;
             HBox actions = new HBox(6);
             Button password = small("Set password", "acc-btn");
@@ -246,6 +252,14 @@ public class AccountsPanel extends VBox {
                 you.getStyleClass().add("account-demo");
                 actions.getChildren().add(you);
             } else {
+                Button block = small(isBlocked ? "Unblock" : "Block", isBlocked ? "acc-btn-unblock" : "acc-btn-block");
+                block.setId("accounts-block-" + r.username());
+                block.setOnAction(e -> {
+                    Dashboard d = main.dashboard();
+                    if (d != null) d.toggleBlock(r.username(), r.name());
+                    refreshData();
+                });
+                actions.getChildren().add(block);
                 Button remove = small("Remove", "acc-btn-danger");
                 remove.setId("accounts-remove-" + r.username());
                 remove.setOnAction(e -> {
@@ -255,11 +269,20 @@ public class AccountsPanel extends VBox {
                 });
                 actions.getChildren().add(remove);
             }
-            table.getChildren().add(dataRow(r.name(), "@" + r.username(), single(r.type()) + "  ·  " + r.detail(),
-                    r.added(), actions, false));
+            HBox row = dataRow(r.name(), "@" + r.username(), single(r.type()) + "  ·  " + r.detail(),
+                    isBlocked ? "Blocked " + StaffData.BLOCKED.get(r.username().toLowerCase(Locale.ROOT)).split(" by ")[0] : r.added(),
+                    actions, isBlocked);
+            if (isBlocked) {
+                Label tag = new Label("Blocked");
+                tag.getStyleClass().add("acc-blocked-tag");
+                tag.setMinWidth(Region.USE_PREF_SIZE);
+                ((HBox) row.getChildren().get(0)).getChildren().add(tag);
+                row.getStyleClass().add("acc-row-blocked");
+            }
+            table.getChildren().add(row);
             n++;
         }
-        if (n == 0) table.getChildren().add(empty(q.isEmpty() ? "No accounts of this type yet." : "Nothing matches."));
+        if (n == 0) table.getChildren().add(empty(q.isEmpty() ? (group.equals("Blocked") ? "Nobody is blocked." : "No accounts of this type yet.") : "Nothing matches."));
     }
 
     /** The admin sets a new password for any account (it works at the next sign-in). */

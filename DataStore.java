@@ -41,6 +41,10 @@ public final class DataStore {
         ArrayList<String> activity;                               // permanent activity record
         ArrayList<StaffData.Removed> removed;                     // removed people/accounts, with their data
         ArrayList<StaffData.Deleted> deleted;                     // deleted for good: info sheets only
+        LinkedHashMap<String, String> blocked;                    // blocked usernames -> when and by whom
+        ManagerData.State manager;
+        ArrayList<FeedbackStore.Feedback> feedback;
+        ArrayList<AccountRequests.Request> accountRequests;       // manager -> admin account requests               // guest and (anonymous) staff feedback                                // manager hub: targets, roster, handover notes
     }
 
     private static boolean disabled() {
@@ -72,6 +76,10 @@ public final class DataStore {
         s.activity = new ArrayList<>(StaffData.activity());
         s.removed = new ArrayList<>(StaffData.REMOVED);
         s.deleted = new ArrayList<>(StaffData.DELETED);
+        s.blocked = new LinkedHashMap<>(StaffData.BLOCKED);
+        s.manager = ManagerData.state;
+        s.feedback = new ArrayList<>(FeedbackStore.ALL);
+        s.accountRequests = new ArrayList<>(AccountRequests.ALL);
         try {
             Files.createDirectories(FILE.getParent());
             Path temp = FILE.resolveSibling("hotel-data.tmp");
@@ -101,6 +109,8 @@ public final class DataStore {
                     if (r.requests == null) r.requests = "";
                     if (r.paymentMethod == null) r.paymentMethod = "";
                     if (r.paidAt == null) r.paidAt = "";
+                    if (r.handledBy == null) r.handledBy = "";
+                    if (r.collected == null) r.collected = new java.util.LinkedHashMap<>();
                     HotelData.reservations.add(r);
                 }
             }
@@ -151,6 +161,19 @@ public final class DataStore {
                 StaffData.DELETED.addAll(s.deleted);
             }
             StaffData.applyRemoved();
+            if (s.manager != null) ManagerData.state = s.manager;
+            if (s.accountRequests != null) {
+                AccountRequests.ALL.clear();
+                AccountRequests.ALL.addAll(s.accountRequests);
+            }
+            if (s.feedback != null) {
+                FeedbackStore.ALL.clear();
+                FeedbackStore.ALL.addAll(s.feedback);
+            }
+            if (s.blocked != null) {
+                StaffData.BLOCKED.clear();
+                StaffData.BLOCKED.putAll(s.blocked);
+            }
             if (s.passwordResets != null) {
                 LoginPanel.passwordResets().clear();
                 LoginPanel.passwordResets().putAll(s.passwordResets);

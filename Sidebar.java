@@ -27,7 +27,7 @@ public class Sidebar extends VBox {
             if (main.getRole() == Role.RECEPTIONIST) {
                 addNav("Reservations", "Reservations", "reservations");
                 addNav("Check-in / Check-out", "Reception", "reception");
-            } else if (main.getRole() == Role.ADMIN) {
+            } else if (main.getRole() == Role.ADMIN || main.getRole() == Role.MANAGER) {
                 addNav("Reports", "Reports", "reports");
             }
         }

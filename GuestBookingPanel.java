@@ -382,10 +382,56 @@ public class GuestBookingPanel extends VBox {
         return box;
     }
 
-    private static VBox labelled(String caption, Node control) {
-        Label label = new Label(caption);
+    /** Red "*" next to a field's label, shown only when what was typed is wrong or missing. */
+    private final java.util.Map<Node, Label> stars = new java.util.HashMap<>();
+
+    private VBox labelled(String caption, Node control) {
+        Label label = new Label(caption.replace(" *", ""));
         label.getStyleClass().add("field-label");
-        return new VBox(6, label, control);
+        Label star = new Label("*");
+        star.getStyleClass().add("field-star");
+        star.setVisible(false);
+        stars.put(control, star);
+        // Typing or picking again clears the red mark for that field.
+        Runnable clear = () -> {
+            star.setVisible(false);
+            control.getStyleClass().remove("field-wrong");
+        };
+        if (control instanceof javafx.scene.control.TextInputControl t) t.textProperty().addListener((o, a, b) -> clear.run());
+        if (control instanceof DatePicker d) d.valueProperty().addListener((o, a, b) -> clear.run());
+        HBox head = new HBox(3, label, star);
+        head.setAlignment(Pos.CENTER_LEFT);
+        return new VBox(6, head, control);
+    }
+
+    /** Show or hide the red "*" and red outline for one field. */
+    private void mark(Node control, boolean wrong) {
+        Label star = stars.get(control);
+        if (star != null) star.setVisible(wrong);
+        control.getStyleClass().remove("field-wrong");
+        if (wrong) control.getStyleClass().add("field-wrong");
+    }
+
+    /** Check every field; mark the wrong ones. Returns true when all are fine. */
+    private boolean markFields() {
+        boolean nameBad = name.getText() == null || name.getText().isBlank();
+        boolean emailBad = !email.getText().trim().matches("[^\\s@]+@[^\\s@]+\\.[^\\s@]+");
+        String digits = phone.getText() == null ? "" : phone.getText().replaceAll("[^0-9]", "");
+        boolean phoneBad = !phone.getText().isBlank() && (digits.length() < 7 || !phone.getText().matches("[0-9 +()\\-]+"));
+        boolean inBad = arrival.getValue() == null || arrival.getValue().isBefore(LocalDate.now());
+        boolean outBad = departure.getValue() == null || arrival.getValue() != null && !departure.getValue().isAfter(arrival.getValue());
+        boolean consentBad = !consent.isSelected();
+        mark(name, nameBad);
+        mark(email, emailBad);
+        mark(phone, phoneBad);
+        mark(arrival, inBad);
+        mark(departure, outBad);
+        consent.getStyleClass().remove("field-wrong-text");
+        if (consentBad) {
+            consent.getStyleClass().add("field-wrong-text");
+            consent.selectedProperty().addListener((o, a, b) -> consent.getStyleClass().remove("field-wrong-text"));
+        }
+        return !(nameBad || emailBad || phoneBad || inBad || outBad || consentBad || room.getValue() == null);
     }
 
     private void datesChanged() {
@@ -677,6 +723,7 @@ public class GuestBookingPanel extends VBox {
 
     private void confirm() {
         feedback.getStyleClass().setAll("form-error");
+        markFields();   // red * on anything wrong or missing
         if (name.getText().isBlank() || !email.getText().trim().matches("[^\\s@]+@[^\\s@]+\\.[^\\s@]+")
                 || room.getValue() == null || arrival.getValue() == null || departure.getValue() == null
                 || !consent.isSelected()) {
@@ -693,6 +740,14 @@ public class GuestBookingPanel extends VBox {
             feedback.setText("Check-in cannot be in the past.");
             return;
         }
+
+        if (!markFields()) {
+            feedback.setText("Please fix the fields marked with a red *.");
+            shake(book);
+            return;
+        }
+        // Pop-up: check the booking, then confirm it.
+        if (!Boolean.getBoolean("hotel.noPersist") && !askToConfirm()) return;
 
         // Stores the booking in HotelData and re-checks for overlapping bookings.
         HotelData.Reservation reservation = HotelData.createReservation(
@@ -712,8 +767,178 @@ public class GuestBookingPanel extends VBox {
         DataStore.save();
         feedback.getStyleClass().setAll("success-note");
         feedback.setText("Booking request sent. Your reservation ID is " + reservation.id + ".");
-        showReceipt(reservation);
+        // 2. The receipt replaces the form underneath.
+        try {
+            showReceipt(reservation);
+        } catch (Exception ex) {
+            ex.printStackTrace();
+        }
         main.showBooked(reservation);
+        feedback.setText("");   // the pop-up says it clearly instead
+        // Pop-up: "Booking complete!" with confetti from both sides.
+        if (!Boolean.getBoolean("hotel.noPersist")) {
+            BookingCelebration.showDialog(this, reservation, () -> main.showPage("MyBooking"));
+        }
+    }
+
+    /** "Confirm booking" pop-up, laid out like a receipt: hotel header, details, line items, total. */
+    private boolean askToConfirm() {
+        HotelData.Room r = room.getValue();
+        long nights = java.time.temporal.ChronoUnit.DAYS.between(arrival.getValue(), departure.getValue());
+        double total = r.rate * nights;
+        java.time.format.DateTimeFormatter f = java.time.format.DateTimeFormatter.ofPattern("EEE, d MMM yyyy", java.util.Locale.ENGLISH);
+
+        // ---- Header: logo, hotel name, "Booking summary", today's date
+        Label logo = new Label("SD");
+        logo.getStyleClass().add("rc-logo");
+        logo.setMinSize(40, 40);
+        logo.setMaxSize(40, 40);
+        logo.setAlignment(Pos.CENTER);
+        Label hotel = new Label("Senior Developers Hotel");
+        hotel.getStyleClass().add("rc-hotel");
+        Label kind = new Label("Booking summary  \u00b7  not yet sent");
+        kind.getStyleClass().add("rc-muted");
+        Region g0 = new Region();
+        HBox.setHgrow(g0, Priority.ALWAYS);
+        Label today = new Label(LocalDate.now().format(java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy", java.util.Locale.ENGLISH)));
+        today.getStyleClass().add("rc-muted");
+        HBox head = new HBox(12, logo, new VBox(1, hotel, kind), g0, today);
+        head.setAlignment(Pos.CENTER_LEFT);
+
+        // ---- Room line with a small photo
+        Region pic = new Region();
+        java.net.URL url = RoomDetailsDrawer.photoFor(r);
+        if (url != null) {
+            pic.setStyle("-fx-background-image: url('" + url.toExternalForm() + "');"
+                    + "-fx-background-size: cover; -fx-background-position: center center; -fx-background-repeat: no-repeat;");
+        }
+        pic.getStyleClass().add("rc-photo");
+        pic.setMinSize(78, 58);
+        pic.setMaxSize(78, 58);
+        Rectangle clip = new Rectangle(78, 58);
+        clip.setArcWidth(16);
+        clip.setArcHeight(16);
+        pic.setClip(clip);
+        Label roomName = new Label("Room " + r.number + "  \u00b7  " + r.type);
+        roomName.getStyleClass().add("rc-bold");
+        Label where = new Label(r.location());
+        where.getStyleClass().add("rc-muted");
+        HBox roomLine = new HBox(12, pic, new VBox(2, roomName, where));
+        roomLine.setAlignment(Pos.CENTER_LEFT);
+
+        // ---- Details
+        GridPane details = new GridPane();
+        details.setHgap(16);
+        details.setVgap(7);
+        String[][] rows = {
+                {"Guest", name.getText().trim()},
+                {"Email", email.getText().trim()},
+                {"Phone", phone.getText().isBlank() ? "\u2014" : phone.getText().trim()},
+                {"Check-in", arrival.getValue().format(f) + "  \u00b7  from 2:00 PM"},
+                {"Check-out", departure.getValue().format(f) + "  \u00b7  by 12:00 PM"},
+                {"Requests", collectRequests().isBlank() ? "None" : collectRequests()}};
+        for (int i = 0; i < rows.length; i++) {
+            Label k = new Label(rows[i][0]);
+            k.getStyleClass().add("rc-key");
+            k.setMinWidth(Region.USE_PREF_SIZE);
+            Label v = new Label(rows[i][1]);
+            v.getStyleClass().add("rc-value");
+            v.setWrapText(true);
+            v.setMaxWidth(330);
+            details.addRow(i, k, v);
+        }
+
+        // ---- Line items and total
+        VBox items = new VBox(6,
+                item("Room " + r.number + "  (" + Ui.money(r.rate) + " \u00d7 " + nights + (nights == 1 ? " night)" : " nights)"), Ui.money(total)),
+                item("Taxes and service charge", "Included"),
+                item("Paid now", Ui.money(0)));
+        Label totalLabel = new Label("TOTAL");
+        totalLabel.getStyleClass().add("rc-total-label");
+        Label totalValue = new Label(Ui.money(total));
+        totalValue.getStyleClass().add("rc-total");
+        Region g1 = new Region();
+        HBox.setHgrow(g1, Priority.ALWAYS);
+        HBox totalRow = new HBox(10, totalLabel, g1, totalValue);
+        totalRow.setAlignment(Pos.CENTER_LEFT);
+        Label note = new Label("Nothing to pay now. The front desk approves your request first, then you can pay online or at the desk.");
+        note.getStyleClass().add("rc-muted");
+        note.setWrapText(true);
+        note.setMaxWidth(440);
+        Label thanks = new Label("Thank you for choosing us!");
+        thanks.getStyleClass().add("rc-thanks");
+
+        VBox paper = new VBox(14, head, dash(), roomLine, details, dash(), items, dash(), totalRow, note, thanks);
+        paper.getStyleClass().add("rc-paper");
+        paper.setPrefWidth(500);
+        VBox.setMargin(thanks, new Insets(4, 0, 0, 0));
+        thanks.setMaxWidth(Double.MAX_VALUE);
+        thanks.setAlignment(Pos.CENTER);
+
+        Dialog<ButtonType> dialog = new Dialog<>();
+        dialog.setTitle("Confirm your booking");
+        Ui.prepareDialog(dialog, this);
+        dialog.getDialogPane().getStyleClass().add("confirm-booking-dialog");
+        dialog.getDialogPane().setContent(paper);
+        ButtonType back = new ButtonType("Edit details", ButtonBar.ButtonData.CANCEL_CLOSE);
+        ButtonType go = new ButtonType("Confirm booking  \u00b7  " + Ui.money(total), ButtonBar.ButtonData.OK_DONE);
+        dialog.getDialogPane().getButtonTypes().addAll(back, go);
+        if (dialog.getDialogPane().lookup(".button-bar") instanceof ButtonBar bar) bar.setButtonOrder("U+CO");
+        ((Button) dialog.getDialogPane().lookupButton(go)).getStyleClass().add("confirm-go");
+        ((Button) dialog.getDialogPane().lookupButton(back)).getStyleClass().add("confirm-back");
+        return dialog.showAndWait().filter(b -> b == go).isPresent();
+    }
+
+    private static Region dash() {
+        Region line = new Region();
+        line.getStyleClass().add("rc-dash");
+        line.setMinHeight(1);
+        line.setPrefHeight(1);
+        return line;
+    }
+
+    private static HBox item(String what, String amount) {
+        Label l = new Label(what);
+        l.getStyleClass().add("rc-value");
+        Label a = new Label(amount);
+        a.getStyleClass().add("rc-value");
+        a.setMinWidth(Region.USE_PREF_SIZE);
+        Region g = new Region();
+        HBox.setHgrow(g, Priority.ALWAYS);
+        HBox row = new HBox(10, l, g, a);
+        row.setAlignment(Pos.CENTER_LEFT);
+        return row;
+    }
+
+    private static VBox dateBlock(String caption, String dayText, String yearText) {
+        Label c = new Label(caption);
+        c.getStyleClass().add("confirm-caption");
+        Label d = new Label(dayText);
+        d.getStyleClass().add("confirm-date");
+        Label y = new Label(yearText);
+        y.getStyleClass().add("confirm-muted");
+        VBox box = new VBox(2, c, d, y);
+        box.setMinWidth(Region.USE_PREF_SIZE);
+        return box;
+    }
+
+    private static Label sectionLabel(String text) {
+        Label l = new Label(text);
+        l.getStyleClass().add("confirm-caption");
+        return l;
+    }
+
+    private static Label boldLine(String text) {
+        Label l = new Label(text);
+        l.getStyleClass().add("confirm-bold");
+        return l;
+    }
+
+    private static Label mutedLine(String text) {
+        Label l = new Label(text);
+        l.getStyleClass().add("confirm-muted");
+        l.setWrapText(true);
+        return l;
     }
 
     private String collectRequests() {

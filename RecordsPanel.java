@@ -129,7 +129,7 @@ public class RecordsPanel extends VBox {
             boolean cancelled = r.status.equalsIgnoreCase("Cancelled");
             if (view.equals("Cancelled") && !cancelled) continue;
             if (view.equals("Payments") && r.payment <= 0) continue;
-            String hay = (r.guest + " " + r.roomNumber + " #" + r.id + " " + r.id + " " + r.account).toLowerCase(Locale.ROOT);
+            String hay = (r.guest + " " + r.roomNumber + " #" + r.id + " " + r.id + " " + r.account + " " + r.handledBy).toLowerCase(Locale.ROOT);
             if (!q.isEmpty() && !hay.contains(q)) continue;
             list.add(r);
         }
@@ -149,7 +149,7 @@ public class RecordsPanel extends VBox {
                         + Ui.money(cancelledAmount) + "  \u00b7  already paid (not included) " + Ui.money(paid));
                 table.getChildren().add(head("Guest", "Reservation", "Dates", "Already paid", "Cancelled amount"));
                 for (HotelData.Reservation r : list) {
-                    table.getChildren().add(row(r.guest, guestLine(r), "#" + r.id + "  \u00b7  Room " + r.roomNumber,
+                    table.getChildren().add(row(r.guest, guestLine(r), "#" + r.id + "  \u00b7  Room " + r.roomNumber + byLine(r),
                             dates(r), r.payment > 0 ? Ui.money(r.payment) : "\u2014", Ui.money(cancelledPart(r)), "cancel"));
                 }
             }
@@ -157,9 +157,11 @@ public class RecordsPanel extends VBox {
                 caption.setText(list.size() + " paid bookings in " + monthName + "  ·  " + Ui.money(paid) + " received");
                 table.getChildren().add(head("Guest", "Reservation", "Paid on", "How", "Amount"));
                 for (HotelData.Reservation r : list) {
-                    String how = r.paymentMethod == null || r.paymentMethod.isBlank() ? "Front desk" : r.paymentMethod;
+                    String desk = r.collected == null || r.collected.isEmpty() ? "" : String.join(", ", r.collected.keySet());
+                    String how = r.paymentMethod == null || r.paymentMethod.isBlank()
+                            ? "Front desk" + (desk.isEmpty() ? "" : " \u00b7 " + desk) : r.paymentMethod;
                     String when = r.paidAt == null || r.paidAt.isBlank() ? "—" : r.paidAt;
-                    table.getChildren().add(row(r.guest, guestLine(r), "#" + r.id + "  ·  Room " + r.roomNumber,
+                    table.getChildren().add(row(r.guest, guestLine(r), "#" + r.id + "  ·  Room " + r.roomNumber + byLine(r),
                             when, how, Ui.money(r.payment), r.status.equalsIgnoreCase("Cancelled") ? "cancel" : "paid"));
                 }
             }
@@ -169,7 +171,7 @@ public class RecordsPanel extends VBox {
                 table.getChildren().add(head("Guest", "Reservation", "Dates", "Status", "Amount / paid"));
                 for (HotelData.Reservation r : list) {
                     boolean cancelled = r.status.equalsIgnoreCase("Cancelled");
-                    table.getChildren().add(row(r.guest, guestLine(r), "#" + r.id + "  ·  Room " + r.roomNumber,
+                    table.getChildren().add(row(r.guest, guestLine(r), "#" + r.id + "  ·  Room " + r.roomNumber + byLine(r),
                             dates(r), r.status, Ui.money(value(r)) + " / " + Ui.money(r.payment), cancelled ? "cancel" : "ok"));
                 }
             }
@@ -180,6 +182,11 @@ public class RecordsPanel extends VBox {
             none.setPadding(new Insets(14, 8, 8, 8));
             table.getChildren().add(none);
         }
+    }
+
+    /** "  ·  by Carla Mendoza": the receptionist who made or approved the booking. */
+    private static String byLine(HotelData.Reservation r) {
+        return r.handledBy == null || r.handledBy.isBlank() ? "" : "  \u00b7  by " + r.handledBy.split(" ")[0];
     }
 
     private static String guestLine(HotelData.Reservation r) {

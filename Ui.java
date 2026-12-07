@@ -274,7 +274,8 @@ public final class Ui {
         alert.setTitle(title);
         prepareDialog(alert, owner);
         String t = title.toLowerCase(java.util.Locale.ROOT);
-        boolean danger = t.contains("cancel") || t.contains("delete") || t.contains("remove") || t.contains("end");
+        boolean danger = t.contains("cancel") || t.contains("delete") || t.contains("remove") || t.contains("end")
+                || (t.contains("block") && !t.contains("unblock"));
         sheet(alert, title.endsWith("?") ? title : title + "?", message, danger ? "sheet-icon-danger" : "sheet-icon-ask",
                 danger ? "!" : "?");
         if (details != null && !details.isEmpty()) {

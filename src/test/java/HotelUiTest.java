@@ -260,6 +260,7 @@ class HotelUiTest {
                 case RECEPTIONIST -> List.of("Dashboard", "Rooms", "Reservations", "Reception");
                 case ADMIN -> List.of("Dashboard", "Rooms", "Reports", "Messages");
                 case EMPLOYEE -> List.of("MyWork", "Messages");
+                case MANAGER -> List.of("Dashboard", "Manager", "Reports", "Messages");
             };
             for (String page : pages) {
                 app.showPage(page);

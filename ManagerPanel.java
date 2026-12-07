@@ -43,7 +43,10 @@ public class ManagerPanel extends VBox {
     private final VBox requests = new VBox(8);
     private final Label requestsTitle = new Label();
     private final Label waitingPill = new Label();
-    private String requestFilter = "Waiting";
+    private String requestFilter = "Upcoming";
+    /** Header pill: how many days off are coming up (replaces the plain date). */
+    private final Label upcomingPill = new Label();
+    private final java.util.Map<String, ToggleButton> filterChips = new java.util.LinkedHashMap<>();
     private final VBox accountSlot = new VBox();   // account requests to the admin, and blocking customers
 
     public ManagerPanel(Main main) {
@@ -58,8 +61,10 @@ public class ManagerPanel extends VBox {
         title.getStyleClass().add("page-title");
         Label sub = new Label("Targets for the month, today's report, the weekly roster and notes for the next shift.");
         sub.getStyleClass().add("summary-muted");
-        Label today = new Label(LocalDate.now().format(LONG));
-        today.getStyleClass().add("mg-date");
+        upcomingPill.getStyleClass().add("mg-upcoming-pill");
+        upcomingPill.setId("manager-upcoming-pill");
+        upcomingPill.setOnMouseClicked(e -> { requestFilter = "Upcoming"; refreshRequests(); });
+        Node today = upcomingPill;
         Region gap = new Region();
         HBox.setHgrow(gap, Priority.ALWAYS);
         HBox header = new HBox(12, new VBox(4, eyebrow, title, sub), gap, today);
@@ -71,25 +76,27 @@ public class ManagerPanel extends VBox {
         // ---- Leave and day-off requests
         HBox filters = new HBox(6);
         ToggleGroup rg = new ToggleGroup();
-        for (String f : new String[]{"Waiting", "Approved", "Declined", "All"}) {
+        for (String f : new String[]{"Upcoming", "Waiting", "Approved", "Declined", "All"}) {
             ToggleButton t = new ToggleButton(f);
             t.setToggleGroup(rg);
             t.getStyleClass().add("mg-chip");
+            t.setMinWidth(Region.USE_PREF_SIZE);   // never squeezed to "..."
             t.setId("manager-requests-" + f.toLowerCase(Locale.ROOT));
             t.setSelected(f.equals(requestFilter));
             t.setOnAction(e -> { t.setSelected(true); requestFilter = f; refreshRequests(); });
+            filterChips.put(f, t);
             filters.getChildren().add(t);
         }
         requests.setId("manager-requests");
         requestsTitle.getStyleClass().add("step-title");
-        Label reqSub = new Label("Staff ask for leave or a day off from their My work page. Approve or decline here; "
-                + "they get a message and the roster updates.");
+        Label reqSub = new Label("Anyone on the team can ask in advance. Upcoming shows every day off from today on.");
         reqSub.getStyleClass().add("summary-muted");
         reqSub.setWrapText(true);
         Region rgap = new Region();
         HBox.setHgrow(rgap, Priority.ALWAYS);
-        HBox reqHead = new HBox(12, new VBox(2, requestsTitle, reqSub), rgap, filters);
-        reqHead.setAlignment(Pos.CENTER_LEFT);
+        // Title on top, the filter chips on their own line under it (so they always fit).
+        filters.setMinWidth(Region.USE_PREF_SIZE);
+        VBox reqHead = new VBox(10, new VBox(2, requestsTitle, reqSub), filters);
         VBox requestCard = new VBox(16, reqHead, requests);
         requestCard.getStyleClass().addAll("apple-card", "mg-card");
 
@@ -474,6 +481,14 @@ public class ManagerPanel extends VBox {
     }
 
     private Node shiftCell(StaffData.Staff s, LocalDate day, String shift) {
+        if (MessageStore.isAdmin(s.name())) {   // the administrator's shifts can't be changed by a manager
+            Label fixed = new Label(shift);
+            fixed.getStyleClass().addAll("mg-shift-fixed", "mg-" + shift.toLowerCase(Locale.ROOT));
+            fixed.setMaxWidth(Double.MAX_VALUE);
+            fixed.setAlignment(Pos.CENTER);
+            fixed.setTooltip(new Tooltip("Only the administrator can change the administrator's shifts."));
+            return fixed;
+        }
         MenuButton cell = new MenuButton(shift + (ManagerData.changed(s, day) ? " •" : ""));
         cell.getStyleClass().addAll("mg-shift", "mg-" + shift.toLowerCase(Locale.ROOT));
         cell.setMaxWidth(Double.MAX_VALUE);
@@ -587,37 +602,155 @@ public class ManagerPanel extends VBox {
 
     private void refreshRequests() {
         requests.getChildren().clear();
+        filterChips.forEach((f, t) -> t.setSelected(f.equals(requestFilter)));
+        LocalDate today = LocalDate.now();
+        String todayText = today.toString();
         List<StaffData.Absence> list = new ArrayList<>(StaffData.ABSENCES);
-        int waiting = 0;
-        for (StaffData.Absence a : list) if (a.status.equals("Pending")) waiting++;
-        list.sort((x, y) -> {
-            boolean px = x.status.equals("Pending"), py = y.status.equals("Pending");
-            if (px != py) return px ? -1 : 1;
-            return px ? x.date.compareTo(y.date) : y.date.compareTo(x.date);   // waiting: soonest first
-        });
+        int waiting = 0, upcoming = 0;
+        StaffData.Absence next = null;
+        for (StaffData.Absence a : list) {
+            if (a.status.equals("Pending")) waiting++;
+            if (!a.status.equals("Declined") && a.date.compareTo(todayText) >= 0) {
+                upcoming++;
+                if (a.status.equals("Approved") && (next == null || a.date.compareTo(next.date) < 0)) next = a;
+            }
+        }
         requestsTitle.setText("Leave & day-off requests");
         waitingPill.setText(waiting == 0 ? "No requests waiting" : waiting + (waiting == 1 ? " request waiting" : " requests waiting"));
         waitingPill.getStyleClass().removeAll("mg-waiting-on");
         if (waiting > 0) waitingPill.getStyleClass().add("mg-waiting-on");
-        int shown = 0;
+        upcomingPill.setText(upcoming == 0 ? "No upcoming days off"
+                : upcoming + (upcoming == 1 ? " upcoming day off" : " upcoming days off")
+                  + (next == null ? "" : "  \u00b7  next: " + next.staff.split(" ")[0] + ", " + shortDay(next.date)));
+
+        // Upcoming: every request from today on (soonest first, any status except declined).
+        // Waiting: soonest first. Approved / Declined / All: newest date first.
+        boolean byDateAsc = requestFilter.equals("Upcoming") || requestFilter.equals("Waiting");
+        list.sort((x, y) -> byDateAsc ? x.date.compareTo(y.date) : y.date.compareTo(x.date));
+        int shown = 0, total = 0;
+        String lastDay = null;
+        List<StaffData.Absence> shownList = new ArrayList<>();
         for (StaffData.Absence a : list) {
             boolean match = switch (requestFilter) {
+                case "Upcoming" -> !a.status.equals("Declined") && a.date.compareTo(todayText) >= 0;
                 case "Waiting" -> a.status.equals("Pending");
                 case "Approved" -> a.status.equals("Approved");
                 case "Declined" -> a.status.equals("Declined");
                 default -> true;
             };
             if (!match) continue;
-            if (!requestFilter.equals("Waiting") && shown >= 12) break;
+            total++;
+            if (shown >= 5) continue;   // the list shows 5; the rest are in History
+            if (byDateAsc && !a.date.equals(lastDay)) {   // a heading for each day: Today, Tomorrow, Wed 9 Dec...
+                lastDay = a.date;
+                Label h = new Label(dayHeading(a.date));
+                h.getStyleClass().add("mg-day-heading");
+                requests.getChildren().add(h);
+            }
             requests.getChildren().add(requestRow(a));
+            shownList.add(a);
             shown++;
         }
+        // History: every other request (past days, older decisions, and anything beyond the first 5).
+        List<StaffData.Absence> history = new ArrayList<>(StaffData.ABSENCES);
+        history.removeAll(shownList);
+        history.sort((x, y) -> y.date.compareTo(x.date));
+        if (!history.isEmpty()) {
+            Button hist = button("History (" + history.size() + ")", "record-history", () -> showRequestHistory(history));
+            hist.setId("manager-requests-history");
+            HBox bar = new HBox(hist);
+            bar.setAlignment(Pos.CENTER);
+            bar.setPadding(new Insets(4, 0, 0, 0));
+            requests.getChildren().add(bar);
+        }
         if (shown == 0) {
-            Label none = new Label(requestFilter.equals("Waiting") ? "Nothing to decide. All requests are answered."
-                    : "No " + requestFilter.toLowerCase(Locale.ROOT) + " requests.");
+            Label none = new Label(switch (requestFilter) {
+                case "Upcoming" -> "Nobody has asked for time off from today on.";
+                case "Waiting" -> "Nothing to decide. All requests are answered.";
+                default -> "No " + requestFilter.toLowerCase(Locale.ROOT) + " requests.";
+            });
             none.getStyleClass().add("summary-muted");
             none.setPadding(new Insets(4, 0, 0, 0));
             requests.getChildren().add(none);
+        }
+    }
+
+    /** All other leave and day-off requests, newest date first, with search and status chips. */
+    private void showRequestHistory(List<StaffData.Absence> history) {
+        VBox rows = new VBox(8);
+        TextField search = new TextField();
+        search.setPromptText("Search name, reason or date");
+        String[] status = {"All"};
+        HBox chips = new HBox(6);
+        ToggleGroup tg = new ToggleGroup();
+        Runnable[] fill = new Runnable[1];
+        for (String f : new String[]{"All", "Pending", "Approved", "Declined"}) {
+            ToggleButton t = new ToggleButton(f.equals("Pending") ? "Waiting" : f);
+            t.setToggleGroup(tg);
+            t.getStyleClass().add("mg-chip");
+            t.setMinWidth(Region.USE_PREF_SIZE);
+            t.setSelected(f.equals("All"));
+            t.setOnAction(e -> { t.setSelected(true); status[0] = f; fill[0].run(); });
+            chips.getChildren().add(t);
+        }
+        fill[0] = () -> {
+            rows.getChildren().clear();
+            String q = search.getText() == null ? "" : search.getText().trim().toLowerCase(Locale.ROOT);
+            for (StaffData.Absence a : history) {
+                if (!status[0].equals("All") && !a.status.equals(status[0])) continue;
+                String hay = (a.staff + " " + a.reason + " " + a.date + " " + shortDay(a.date) + " " + a.substitute).toLowerCase(Locale.ROOT);
+                if (!q.isEmpty() && !hay.contains(q)) continue;
+                rows.getChildren().add(requestRow(a));
+            }
+            if (rows.getChildren().isEmpty()) {
+                Label none = new Label("Nothing here.");
+                none.getStyleClass().add("summary-muted");
+                rows.getChildren().add(none);
+            }
+        };
+        search.textProperty().addListener((o, a, b) -> fill[0].run());
+        fill[0].run();
+        ScrollPane scroll = new ScrollPane(rows);
+        scroll.setFitToWidth(true);
+        scroll.setPrefHeight(460);
+        scroll.setHbarPolicy(ScrollPane.ScrollBarPolicy.NEVER);
+        scroll.getStyleClass().add("chat-scroll");
+        Label hint = new Label(history.size() + " requests: past days, older decisions and anything beyond the 5 in the list.");
+        hint.getStyleClass().add("summary-muted");
+        hint.setWrapText(true);
+        HBox tools = new HBox(10, chips, search);
+        HBox.setHgrow(search, Priority.ALWAYS);
+        tools.setAlignment(Pos.CENTER_LEFT);
+        VBox content = new VBox(12, hint, tools, scroll);
+        content.setPrefWidth(860);
+        Dialog<ButtonType> dialog = new Dialog<>();
+        dialog.setTitle("Leave & day-off history");
+        Ui.prepareDialog(dialog, this);
+        dialog.getDialogPane().setContent(content);
+        dialog.getDialogPane().getButtonTypes().add(new ButtonType("Close", ButtonBar.ButtonData.CANCEL_CLOSE));
+        dialog.showAndWait();
+        refreshRequests();
+    }
+
+    private static String shortDay(String date) {
+        try {
+            return LocalDate.parse(date).format(DateTimeFormatter.ofPattern("EEE d MMM", Locale.ENGLISH));
+        } catch (Exception ex) {
+            return date;
+        }
+    }
+
+    private static String dayHeading(String date) {
+        try {
+            LocalDate d = LocalDate.parse(date);
+            long days = java.time.temporal.ChronoUnit.DAYS.between(LocalDate.now(), d);
+            String when = d.format(DateTimeFormatter.ofPattern("EEEE, d MMMM", Locale.ENGLISH));
+            if (days == 0) return "TODAY  \u00b7  " + when.toUpperCase(Locale.ROOT);
+            if (days == 1) return "TOMORROW  \u00b7  " + when.toUpperCase(Locale.ROOT);
+            if (days > 1 && days < 7) return "IN " + days + " DAYS  \u00b7  " + when.toUpperCase(Locale.ROOT);
+            return when.toUpperCase(Locale.ROOT);
+        } catch (Exception ex) {
+            return date;
         }
     }
 
@@ -678,7 +811,15 @@ public class ManagerPanel extends VBox {
         HBox actions = new HBox(8);
         actions.setAlignment(Pos.CENTER_RIGHT);
         actions.setMinWidth(Region.USE_PREF_SIZE);
-        if (a.status.equals("Pending")) {
+        if (a.staff.equalsIgnoreCase(me()) || MessageStore.isAdmin(a.staff)) {
+            // Your own request (or the admin's): only the administrator decides it.
+            Label own = new Label(a.status.equals("Pending") ? "Waiting for admin" : a.status);
+            own.getStyleClass().addAll("mg-tag", a.status.equals("Pending") ? "mg-p-important"
+                    : a.status.equals("Approved") ? "mg-tag-good" : "mg-tag-bad");
+            own.setTooltip(new Tooltip("Only the administrator can decide this request."));
+            own.setMinWidth(Region.USE_PREF_SIZE);
+            actions.getChildren().add(own);
+        } else if (a.status.equals("Pending")) {
             Button decline = button("Decline", "mg-btn-decline", () -> decide(a, "Declined"));
             Button approve = button("Approve", "mg-btn-primary", () -> decide(a, "Approved"));
             decline.setId("manager-decline-" + a.staff.toLowerCase(Locale.ROOT).replace(' ', '-') + "-" + a.date);

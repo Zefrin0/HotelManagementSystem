@@ -28,6 +28,14 @@ public class Dashboard extends VBox {
     private final Label occupiedRooms = metric("occupied-rooms");
     private final Label reservedRooms = metric("reserved-rooms");
     private final Label pending = metric("pending-requests");
+    // Admin dashboard: "Needs your attention" counts, today's guests, and the team at a glance.
+    private final Label attnBookings = metric("attn-bookings");
+    private final Label attnTimeOff = metric("attn-time-off");
+    private final Label attnAccounts = metric("attn-accounts");
+    private final Label attnFeedback = metric("attn-feedback");
+    private final Label inHouse = metric("in-house");
+    private final Label freeRooms = metric("free-rooms");
+    private final VBox teamGlance = new VBox(10);
     private final Label arrivals = metric("arrivals-today");
     private final Label departures = metric("departures-today");
     private final Label revenue = metric("revenue");
@@ -111,12 +119,13 @@ public class Dashboard extends VBox {
             quick.getChildren().addAll(
                     action("Open Manager hub", () -> main.showPage("Manager")),
                     action("View reports", () -> main.showPage("Reports")),
-                    action("Team", () -> main.showPage("Team")));
+                    action("Request time off", this::requestMyTimeOff));
         } else {
             quick.getChildren().addAll(
                     action("Review booking requests", () -> main.showPage("Reservations")),
                     action("Check-in / check-out", () -> main.showPage("Reception")),
-                    action("View records", () -> main.showPage("Records")));
+                    action("View records", () -> main.showPage("Records")),
+                    action("Request time off", this::requestMyTimeOff));
         }
         VBox overlay = new VBox(16, text, quick);
         overlay.setPadding(new Insets(28, 30, 26, 30));
@@ -181,17 +190,26 @@ public class Dashboard extends VBox {
         offCard.setManaged(showRequests);
 
         if (admin) {
-            // Admin has its own look: a dark command header with an occupancy ring, and one room-status bar.
-            getChildren().addAll(adminHero(date, sub), sectionTitle("Room status"), roomBarCard(), todayTitle, adminTodayStrip(),
-                    sectionTitle("This month"), monthSummary, trendTitle, trends, teamTitle, offCard, team);
+            // Admin: each thing once, in order of "what needs me" -> today -> rooms -> money -> trends -> people.
+            // (The full team list is on the Team page, the activity record on Accounts, revenue details in Reports.)
+            offCard.setPrefWidth(560);
+            HBox people = new HBox(16, offCard, teamGlanceCard());
+            HBox.setHgrow(offCard, Priority.ALWAYS);
+            getChildren().addAll(adminHero(date, sub),
+                    sectionTitle("Needs your attention"), attentionRow(offCard),
+                    sectionTitle("Today"), adminTodayStrip(),
+                    sectionTitle("Room status"), roomBarCard(),
+                    sectionTitle("This month"), monthSummary,
+                    trendTitle, trends,
+                    sectionTitle("Team"), people);
         } else {
             // Front desk: today's work first, then rooms, then the month and trends, then the team.
             getChildren().addAll(hero, todayTitle, todayTiles, roomsTitle, roomTiles,
                     sectionTitle("This month"), monthSummary, trendTitle, trends, teamTitle, offCard, team);
         }
         if (main.getRole() == Role.ADMIN) {
-            accountsCard();   // accounts now have their own page (Accounts tab); built here only for its helpers
-            getChildren().addAll(sectionTitle("Activity"), activityCard());
+            accountsCard();   // accounts and the activity record have their own page (Accounts tab);
+            activityCard();   // built here only for their helpers, not shown twice
         }
         refreshData();
 
@@ -383,12 +401,25 @@ public class Dashboard extends VBox {
         return staffRow(s, s.status(LocalTime.now()), leads());
     }
 
+    /** Receptionists and managers ask for time off too (the same form staff use). */
+    private void requestMyTimeOff() {
+        StaffData.Staff me = StaffData.forAccount(main.getSignedInUser());
+        if (me == null) {
+            Ui.message(owner(), "Your account isn't on the team list, so you can't request time off.");
+            return;
+        }
+        if (EmployeeHome.requestTimeOff(owner(), me)) refreshData();
+    }
+
     /** Admin and manager can change staff statuses, set days off and answer time-off requests. */
     private boolean leads() {
         return main.getRole() == Role.ADMIN || main.getRole() == Role.MANAGER;
     }
 
     private Node staffRow(StaffData.Staff s, String status, boolean canEdit) {
+        // A manager can't change the administrator: no status menu, no day off, no remove.
+        boolean lockedForManager = canEdit && main.getRole() == Role.MANAGER && MessageStore.isAdmin(s.name());
+        if (lockedForManager) canEdit = false;
         Label avatar = new Label(s.initials());
         avatar.getStyleClass().addAll("staff-avatar", "avatar-" + Math.abs(s.name().hashCode() % 5));
         avatar.setMinSize(38, 38);
@@ -426,7 +457,7 @@ public class Dashboard extends VBox {
         Label shift = new Label(s.shift().label + " shift  \u00b7  " + s.shift().hours());
         shift.getStyleClass().add("staff-shift");
         shift.setMinWidth(Region.USE_PREF_SIZE);
-        Label how = new Label(s.manual() ? "Set by admin" : "By shift");
+        Label how = new Label(s.manual() ? "Set manually" : "By shift");
         how.getStyleClass().addAll("staff-how", s.manual() ? "manual" : "auto");
         VBox when = new VBox(1, shift, how);
         when.setAlignment(Pos.CENTER_RIGHT);
@@ -449,7 +480,7 @@ public class Dashboard extends VBox {
                 back.setOnAction(e -> setStaffStatus(s, null));
                 menu.getItems().add(back);
             }
-            if (!s.name().equalsIgnoreCase(adminName())) {
+            if (!s.name().equalsIgnoreCase(adminName()) && main.getRole() == Role.ADMIN) {   // removing people: admin only
                 javafx.scene.control.MenuItem remove = new javafx.scene.control.MenuItem("Remove");
                 remove.getStyleClass().add("danger-item");
                 remove.setOnAction(e -> removePerson(s.name()));
@@ -462,7 +493,19 @@ public class Dashboard extends VBox {
             label.getStyleClass().addAll("staff-status", tone);
             label.setMinWidth(84);
             label.setAlignment(Pos.CENTER);
-            badge = label;
+            if (lockedForManager) {
+                label.setTooltip(new javafx.scene.control.Tooltip("Only the administrator can change the administrator's status or days off."));
+                Label lock = new Label("Admin");
+                lock.getStyleClass().add("staff-locked");
+                lock.setMinWidth(Region.USE_PREF_SIZE);
+                lock.setTooltip(new javafx.scene.control.Tooltip("Managers can't change or remove the administrator."));
+                HBox both = new HBox(8, label, lock);
+                both.setAlignment(Pos.CENTER_RIGHT);
+                both.setMinWidth(Region.USE_PREF_SIZE);
+                badge = both;
+            } else {
+                badge = label;
+            }
         }
         HBox row = new HBox(14, face, who, when, badge);
         if (canEdit) {
@@ -1692,17 +1735,167 @@ public class Dashboard extends VBox {
     /** Admin "Today": one card, five equal columns with thin dividers (instead of five separate tiles). */
     private Node adminTodayStrip() {
         HBox strip = new HBox(0,
-                stripCell(I_BELL, "Pending approvals", "Bookings and days off", pending, "tone-amber"),
                 stripCell(I_IN, "Arrivals", "Checking in today", arrivals, "tone-green"),
                 stripCell(I_OUT, "Departures", "Checking out today", departures, "tone-blue"),
-                stripCell(I_MONEY, "Revenue", "Bookings in " + LocalDate.now().getYear(), yearRevenue, "tone-accent"),
-                stripCell(I_MONEY, "All recorded", "Since the start", revenue, "tone-neutral"));
+                stripCell(I_DOOR, "Guests in house", "Checked in right now", inHouse, "tone-accent"),
+                stripCell(I_CHECK, "Rooms free", "Available to book now", freeRooms, "tone-neutral"));
         for (int i = 0; i < strip.getChildren().size(); i++) {
             Node cell = strip.getChildren().get(i);
             if (i > 0) cell.getStyleClass().add("strip-divided");
         }
         strip.getStyleClass().addAll("apple-card", "admin-today");
         return strip;
+    }
+
+    // =================================================================
+    // Admin: needs your attention + team at a glance
+    // =================================================================
+
+    /** Four cards with what is waiting for the admin. Each opens the place to deal with it. */
+    private Node attentionRow(Node timeOffCard) {
+        HBox row = new HBox(12,
+                attentionCard(attnBookings, "Booking approvals", "Customer bookings to approve", I_BELL,
+                        () -> main.showPage("Reservations")),
+                attentionCard(attnTimeOff, "Time-off requests", "Leave and days off to decide", I_CAL,
+                        () -> scrollTo(timeOffCard)),
+                attentionCard(attnAccounts, "Manager requests", "Account requests from managers", I_ROOMS,
+                        () -> main.showPage("Accounts")),
+                attentionCard(attnFeedback, "New feedback", "From customers and staff", I_CHECK,
+                        () -> main.showPage("Feedback")));
+        for (Node n : row.getChildren()) HBox.setHgrow(n, Priority.ALWAYS);
+        return row;
+    }
+
+    private Node attentionCard(Label value, String title, String sub, String svg, Runnable open) {
+        SVGPath icon = new SVGPath();
+        icon.setContent(svg);
+        icon.setFillRule(FillRule.EVEN_ODD);
+        icon.getStyleClass().add("dash-icon");
+        icon.setScaleX(0.6);
+        icon.setScaleY(0.6);
+        StackPane badge = new StackPane(new Group(icon));
+        badge.getStyleClass().addAll("dash-badge", "tone-amber");
+        badge.setMinSize(34, 34);
+        badge.setMaxSize(34, 34);
+        value.getStyleClass().add("attn-value");
+        Label t = new Label(title);
+        t.getStyleClass().add("attn-title");
+        Label s = new Label(sub);
+        s.getStyleClass().add("attn-sub");
+        s.setWrapText(true);
+        Label go = new Label("Open \u203a");
+        go.getStyleClass().add("attn-go");
+        Region g = new Region();
+        HBox.setHgrow(g, Priority.ALWAYS);
+        HBox top = new HBox(10, badge, g, value);
+        top.setAlignment(Pos.CENTER_LEFT);
+        VBox card = new VBox(6, top, t, s, go);
+        card.getStyleClass().addAll("apple-card", "attn-card");
+        card.setMaxWidth(Double.MAX_VALUE);
+        card.setPrefWidth(220);
+        card.setOnMouseClicked(e -> open.run());
+        // Calm when there's nothing to do, highlighted when something waits.
+        value.textProperty().addListener((o, a, b) -> {
+            card.getStyleClass().remove("attn-on");
+            if (!"0".equals(b)) card.getStyleClass().add("attn-on");
+        });
+        return card;
+    }
+
+    /** Scroll the dashboard so this card is in view. */
+    private void scrollTo(Node target) {
+        javafx.scene.Parent p = getParent();
+        while (p != null && !(p instanceof javafx.scene.control.ScrollPane)) p = p.getParent();
+        if (!(p instanceof javafx.scene.control.ScrollPane sp)) return;
+        double y = target.localToScene(0, 0).getY() - localToScene(0, 0).getY();
+        double extra = getHeight() - sp.getViewportBounds().getHeight();
+        if (extra > 0) sp.setVvalue(Math.max(0, Math.min(1, (y - 20) / extra)));
+    }
+
+    /** Small card: who's on duty now, with counts, and a link to the Team page. */
+    private Node teamGlanceCard() {
+        teamGlance.getStyleClass().add("apple-card");
+        teamGlance.setId("team-glance");
+        teamGlance.setPrefWidth(380);
+        teamGlance.setMinWidth(320);
+        return teamGlance;
+    }
+
+    private void refreshAdminSections() {
+        int bookings = 0;
+        for (HotelData.Reservation r : HotelData.reservations) {
+            if (!r.status.equals("Cancelled") && !r.approved && r.status.equals("Reserved")) bookings++;
+        }
+        int timeOff = 0;
+        for (StaffData.Absence a : StaffData.ABSENCES) if (a.status.equals("Pending")) timeOff++;
+        int fresh = 0;
+        for (FeedbackStore.Feedback f : FeedbackStore.ALL) if (f.status.equals("New")) fresh++;
+        attnBookings.setText(String.valueOf(bookings));
+        attnTimeOff.setText(String.valueOf(timeOff));
+        attnAccounts.setText(String.valueOf(AccountRequests.pending()));
+        attnFeedback.setText(String.valueOf(fresh));
+        int house = 0;
+        for (HotelData.Reservation r : HotelData.reservations) if (r.status.equals("Checked In")) house++;
+        inHouse.setText(String.valueOf(house));
+        freeRooms.setText(String.valueOf(HotelData.countRooms("Available")));
+
+        // Team at a glance
+        teamGlance.getChildren().clear();
+        LocalTime now = LocalTime.now();
+        int on = 0, off = 0, leave = 0;
+        java.util.List<StaffData.Staff> onDuty = new java.util.ArrayList<>();
+        for (StaffData.Staff s : StaffData.TEAM) {
+            String st = s.status(now);
+            if (st.equals("On duty")) { on++; onDuty.add(s); }
+            else if (st.equals("On leave")) leave++;
+            else off++;
+        }
+        Label title = new Label("Team right now");
+        title.getStyleClass().add("step-title");
+        Label sub = new Label(StaffData.TEAM.size() + " people on the team");
+        sub.getStyleClass().add("summary-muted");
+        HBox counts = new HBox(8, glancePill(on + " on duty", "on"), glancePill(off + " off duty", "off"),
+                glancePill(leave + " on leave", "leave"));
+        VBox list = new VBox(6);
+        int shown = 0;
+        for (StaffData.Staff s : onDuty) {
+            if (shown++ == 6) break;
+            Label av = new Label(s.initials());
+            av.getStyleClass().addAll("staff-avatar", "avatar-" + Math.abs(s.name().hashCode() % 5));
+            av.setMinSize(28, 28);
+            av.setMaxSize(28, 28);
+            av.setAlignment(Pos.CENTER);
+            Label n = new Label(s.name());
+            n.getStyleClass().add("glance-name");
+            Label j = new Label(s.job());
+            j.getStyleClass().add("summary-muted");
+            HBox r = new HBox(10, av, new VBox(0, n, j));
+            r.setAlignment(Pos.CENTER_LEFT);
+            list.getChildren().add(r);
+        }
+        if (onDuty.isEmpty()) {
+            Label none = new Label("Nobody is on duty right now.");
+            none.getStyleClass().add("summary-muted");
+            list.getChildren().add(none);
+        } else if (onDuty.size() > 6) {
+            Label more = new Label("+ " + (onDuty.size() - 6) + " more on duty");
+            more.getStyleClass().add("summary-muted");
+            list.getChildren().add(more);
+        }
+        Button open = new Button("Open Team page  \u203a");
+        open.getStyleClass().add("pill-primary-small");
+        open.setId("open-team-page");
+        open.setOnAction(e -> main.showPage("Team"));
+        Region g = new Region();
+        VBox.setVgrow(g, Priority.ALWAYS);
+        teamGlance.getChildren().addAll(new VBox(2, title, sub), counts, list, g, open);
+    }
+
+    private static Label glancePill(String text, String tone) {
+        Label l = new Label(text);
+        l.getStyleClass().addAll("staff-status", tone);
+        l.setMinWidth(Region.USE_PREF_SIZE);
+        return l;
     }
 
     private static HBox stripCell(String svg, String heading, String hint, Label value, String tone) {
@@ -1878,7 +2071,10 @@ public class Dashboard extends VBox {
         revenue.setTooltip(new javafx.scene.control.Tooltip(Ui.money(all)));
         yearRevenue.setTooltip(new javafx.scene.control.Tooltip(Ui.money(thisYear)));
 
-        if (main.getRole() == Role.ADMIN) refreshAdminVisuals();
+        if (main.getRole() == Role.ADMIN) {
+            refreshAdminVisuals();
+            refreshAdminSections();
+        }
 
         // Mini graphs: last 6 months
         double[][] six = lastSixMonths();

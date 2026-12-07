@@ -2817,3 +2817,38 @@
 .acc-type-role { -fx-font-size: 12px; -fx-text-fill: -text-1; }
 .acc-type-job { -fx-font-size: 11px; -fx-text-fill: -text-2; }
 .acc-row-blocked .acc-type-role, .acc-row-blocked .acc-type-job { -fx-opacity: 0.7; }
+
+/* Manager view: the administrator's row is read-only */
+.staff-locked {
+    -fx-background-color: rgba(110,108,255,0.14); -fx-text-fill: #4038c9; -fx-background-radius: 980;
+    -fx-padding: 4 10; -fx-font-size: 11px; -fx-font-weight: bold;
+}
+.theme-dark .staff-locked { -fx-text-fill: #b9b8ff; }
+.label.mg-shift-fixed { -fx-background-radius: 10; -fx-padding: 6 4; -fx-font-size: 11px; -fx-font-weight: bold; -fx-opacity: 0.75; }
+.label.mg-shift-fixed.mg-morning { -fx-background-color: rgba(255,184,77,0.22); -fx-text-fill: #a15c00; }
+.label.mg-shift-fixed.mg-afternoon { -fx-background-color: rgba(41,182,246,0.20); -fx-text-fill: #0b6aa3; }
+.label.mg-shift-fixed.mg-night { -fx-background-color: rgba(110,108,255,0.20); -fx-text-fill: #4038c9; }
+.label.mg-shift-fixed.mg-off { -fx-background-color: rgba(142,142,147,0.14); -fx-text-fill: -text-3; }
+.label.mg-shift-fixed.mg-leave { -fx-background-color: rgba(255,59,48,0.12); -fx-text-fill: #d70015; }
+
+/* Manager hub: upcoming days off */
+.mg-upcoming-pill {
+    -fx-background-color: rgba(15,140,126,0.12); -fx-text-fill: #0f7a6e; -fx-background-radius: 980;
+    -fx-padding: 6 14; -fx-font-size: 12px; -fx-font-weight: bold; -fx-cursor: hand;
+}
+.theme-dark .mg-upcoming-pill { -fx-text-fill: #6fe3d2; }
+.mg-day-heading { -fx-text-fill: -text-2; -fx-font-size: 11px; -fx-font-weight: bold; -fx-padding: 8 4 0 4; }
+
+/* Admin dashboard: needs your attention */
+.attn-card { -fx-padding: 16 18; -fx-cursor: hand; -fx-background-radius: 18; }
+.attn-card:hover { -fx-translate-y: -2; }
+.attn-card .dash-badge.tone-amber { -fx-opacity: 0.45; }
+.attn-card.attn-on .dash-badge.tone-amber { -fx-opacity: 1; }
+.label.attn-value { -fx-font-size: 28px; -fx-font-weight: bold; -fx-text-fill: -text-3; }
+.attn-card.attn-on .label.attn-value { -fx-text-fill: #e07b00; }
+.attn-card.attn-on { -fx-border-color: rgba(255,149,0,0.55); -fx-border-radius: 18; -fx-border-width: 1.5; }
+.attn-title { -fx-font-size: 14px; -fx-font-weight: bold; -fx-text-fill: -text-1; }
+.attn-sub { -fx-font-size: 11px; -fx-text-fill: -text-2; }
+.attn-go { -fx-font-size: 11px; -fx-font-weight: bold; -fx-text-fill: #0f8c7e; -fx-padding: 4 0 0 0; }
+.theme-dark .attn-go { -fx-text-fill: #5fd6c6; }
+.glance-name { -fx-font-size: 13px; -fx-font-weight: bold; -fx-text-fill: -text-1; }

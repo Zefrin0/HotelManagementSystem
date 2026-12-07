@@ -23,6 +23,11 @@ public class LoginPanel extends StackPane {
 
         // Moving background: photo slideshow with slow zoom + floating lights (see LoginBackground).
         LoginBackground background = new LoginBackground();
+        // The photo drifts gently against the mouse (parallax).
+        addEventFilter(javafx.scene.input.MouseEvent.MOUSE_MOVED, e -> {
+            if (getWidth() > 0 && getHeight() > 0) background.pointer(e.getX() / getWidth() * 2 - 1, e.getY() / getHeight() * 2 - 1);
+        });
+        setOnMouseExited(e -> background.pointer(0, 0));
 
         // ---- Left: tagline ----
         VBox welcome = new VBox(22);

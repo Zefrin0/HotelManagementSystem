@@ -36,8 +36,10 @@ import java.util.Random;
  * after the user signs in.
  */
 public class LoginBackground extends Pane {
-    private static final Duration SLIDE_TIME = Duration.seconds(8);
-    private static final Duration FADE_TIME = Duration.seconds(1.8);
+    private static final Duration SLIDE_TIME = Duration.seconds(7);
+    private static final Duration FADE_TIME = Duration.seconds(2.2);
+    /** Extra hotel photos used in the sign-in slideshow after login-bg-*.jpg. */
+    private static final String[] EXTRA_PHOTOS = {"/hotel-entrance.jpg", "/hotel-balcony.jpg", "/lobby.jpg"};
     /** Vertical focus of the photo: 0 = top, 0.5 = middle, 1 = bottom. */
     private static final double FOCUS_Y = 0.55;
     private static final String[] FALLBACK_PHOTOS = {"/lobby.jpg"};
@@ -45,6 +47,12 @@ public class LoginBackground extends Pane {
     private final List<ImageView> slides = new ArrayList<>();
     private final List<Timeline> motions = new ArrayList<>();
     private final Pane sparkles = new Pane();
+    /** Holds the photos; moves a little with the mouse (parallax). */
+    private final Pane photoLayer = new Pane();
+    /** Sign-in screen only: mouse parallax and a soft light sweep. */
+    private final boolean effects;
+    private final Rectangle sweep = new Rectangle();
+    private double targetX, targetY, curX, curY;
     private final List<Sparkle> sparkleList = new ArrayList<>();
     private final Random random = new Random();
     private final PauseTransition slideTimer = new PauseTransition(SLIDE_TIME);
@@ -59,6 +67,7 @@ public class LoginBackground extends Pane {
 
     /** Use these photos (resource paths such as "/lobby.jpg") instead of the sign-in photos. */
     public LoginBackground(String... photos) {
+        effects = photos.length == 0;
         getStyleClass().add("login-photo");
         setMouseTransparent(true);
         // Never ask for more room than the parent gives (the photos are larger than the screen).
@@ -85,7 +94,9 @@ public class LoginBackground extends Pane {
             slides.add(view);
             motions.add(null);
         }
-        getChildren().addAll(slides);
+        photoLayer.setManaged(false);
+        photoLayer.getChildren().addAll(slides);
+        getChildren().add(photoLayer);
 
         Pane overlay = new Pane();
         overlay.getStyleClass().add("login-overlay");
@@ -93,7 +104,19 @@ public class LoginBackground extends Pane {
         overlay.prefHeightProperty().bind(heightProperty());
         sparkles.prefWidthProperty().bind(widthProperty());
         sparkles.prefHeightProperty().bind(heightProperty());
-        getChildren().addAll(overlay, sparkles);
+        getChildren().add(overlay);
+        if (effects) {
+            // A soft band of light that sweeps across the photo every few seconds.
+            sweep.setManaged(false);
+            sweep.setMouseTransparent(true);
+            sweep.setWidth(320);
+            sweep.setRotate(18);
+            sweep.setFill(new javafx.scene.paint.LinearGradient(0, 0, 1, 0, true, CycleMethod.NO_CYCLE,
+                    new Stop(0, Color.TRANSPARENT), new Stop(0.5, Color.rgb(255, 240, 215, 0.16)), new Stop(1, Color.TRANSPARENT)));
+            sweep.setOpacity(0);
+            getChildren().add(sweep);
+        }
+        getChildren().add(sparkles);
 
         slideTimer.setOnFinished(e -> nextSlide());
 
@@ -104,6 +127,7 @@ public class LoginBackground extends Pane {
                 double dt = Math.min((now - last) / 1_000_000_000.0, 0.05);
                 last = now;
                 updateSparkles(dt, now / 1_000_000_000.0);
+                if (effects) updateEffects(dt, now / 1_000_000_000.0);
             }
             @Override public void stop() { super.stop(); last = -1; }
         };
@@ -121,6 +145,10 @@ public class LoginBackground extends Pane {
             URL url = LoginBackground.class.getResource("/login-bg-" + i + ".jpg");
             if (url == null) url = LoginBackground.class.getResource("/login-bg-" + i + ".png");
             if (url != null) found.add(url);
+        }
+        for (String name : EXTRA_PHOTOS) {   // more hotel photos, so the slideshow keeps changing
+            URL url = LoginBackground.class.getResource(name);
+            if (url != null && !found.contains(url)) found.add(url);
         }
         if (found.isEmpty()) {
             for (String name : FALLBACK_PHOTOS) {
@@ -155,11 +183,7 @@ public class LoginBackground extends Pane {
         int previous = current;
         current = (current + 1) % slides.size();
         ImageView incoming = slides.get(current);
-        incoming.toFront();
-        // Keep overlay + sparkles above the photos.
-        for (javafx.scene.Node n : List.copyOf(getChildren())) {
-            if (!(n instanceof ImageView)) n.toFront();
-        }
+        incoming.toFront();   // inside the photo layer, so the overlay and lights stay on top
         incoming.setOpacity(0);
         playMotion(current);
 
@@ -182,13 +206,13 @@ public class LoginBackground extends Pane {
         if (old != null) old.stop();
 
         boolean zoomIn = random.nextBoolean();
-        double startScale = zoomIn ? 1.04 : 1.10;
-        double endScale = zoomIn ? 1.10 : 1.04;
+        double startScale = zoomIn ? 1.07 : 1.17;
+        double endScale = zoomIn ? 1.17 : 1.07;
         double w = getWidth() > 0 ? getWidth() : 1180;
         double h = getHeight() > 0 ? getHeight() : 760;
-        // Drift stays inside the zoomed margin so the photo always covers the screen.
-        double dx = (random.nextDouble() - 0.5) * w * 0.025;
-        double dy = (random.nextDouble() - 0.5) * h * 0.025;
+        // Drift stays inside the zoomed margin (plus room for the mouse parallax) so the photo always covers the screen.
+        double dx = (random.nextDouble() - 0.5) * w * 0.04;
+        double dy = (random.nextDouble() - 0.5) * h * 0.035;
 
         view.setScaleX(startScale);
         view.setScaleY(startScale);
@@ -215,6 +239,8 @@ public class LoginBackground extends Pane {
         double w = getWidth();
         double h = getHeight();
         if (w <= 0 || h <= 0) return;
+        photoLayer.resizeRelocate(0, 0, w, h);
+        sweep.setHeight(h * 1.8);
         for (ImageView view : slides) {
             Image img = view.getImage();
             if (img == null || img.getWidth() <= 0 || img.getHeight() <= 0) continue;
@@ -225,6 +251,37 @@ public class LoginBackground extends Pane {
             view.setFitWidth(fw);
             view.setFitHeight(fh);
             view.relocate((w - fw) / 2, (h - fh) * FOCUS_Y);
+        }
+    }
+
+    // ---------- Mouse parallax and light sweep (sign-in screen) ----------
+
+    /** Where the mouse is: -1 (left/top) to 1 (right/bottom). The photo drifts the other way. */
+    public void pointer(double nx, double ny) {
+        targetX = -Math.max(-1, Math.min(1, nx)) * 16;
+        targetY = -Math.max(-1, Math.min(1, ny)) * 10;
+    }
+
+    private void updateEffects(double dt, double time) {
+        double ease = Math.min(1, dt * 3.2);
+        curX += (targetX - curX) * ease;
+        curY += (targetY - curY) * ease;
+        photoLayer.setTranslateX(curX);
+        photoLayer.setTranslateY(curY);
+        sparkles.setTranslateX(curX * 1.8);   // lights are "closer", so they move more
+        sparkles.setTranslateY(curY * 1.8);
+
+        double w = getWidth(), h = getHeight();
+        double cycle = 9.0, pass = 2.6;
+        double t = (time % cycle);
+        if (t < pass) {
+            double p = t / pass;
+            double eased = p * p * (3 - 2 * p);
+            sweep.setX(-500 + (w + 1000) * eased);
+            sweep.setY(-h * 0.4);
+            sweep.setOpacity(Math.sin(Math.PI * p));
+        } else {
+            sweep.setOpacity(0);
         }
     }
 

@@ -352,6 +352,15 @@ public class EmployeeHome extends VBox {
     // =================================================================
 
     private void requestTimeOff() {
+        if (requestTimeOff(this, me)) refreshData();
+    }
+
+    /**
+     * The "Request time off" form. Anyone on the team can use it (staff, receptionists, managers),
+     * for any day from today on. Returns true when a request was sent.
+     */
+    static boolean requestTimeOff(Node owner, StaffData.Staff me) {
+        if (me == null) return false;
         DatePicker date = new DatePicker(LocalDate.now().plusDays(1));
         date.setId("absence-date");
         date.setDayCellFactory(p -> new DateCell() {
@@ -381,7 +390,7 @@ public class EmployeeHome extends VBox {
 
         Dialog<ButtonType> dialog = new Dialog<>();
         dialog.setTitle("Request time off");
-        Ui.prepareDialog(dialog, this);
+        Ui.prepareDialog(dialog, owner);
         Label title = new Label("Request time off");
         title.getStyleClass().add("sheet-title");
         VBox content = new VBox(12, title, labelled("Date", date), labelled("Reason", reason),
@@ -391,13 +400,13 @@ public class EmployeeHome extends VBox {
         dialog.getDialogPane().setContent(content);
         ButtonType send = new ButtonType("Send request", ButtonBar.ButtonData.OK_DONE);
         dialog.getDialogPane().getButtonTypes().addAll(new ButtonType("Not now", ButtonBar.ButtonData.CANCEL_CLOSE), send);
-        if (dialog.showAndWait().filter(b -> b == send).isEmpty() || date.getValue() == null) return;
+        if (dialog.showAndWait().filter(b -> b == send).isEmpty() || date.getValue() == null) return false;
 
         // Don't add the same day twice (unless the earlier request was declined).
         for (StaffData.Absence a : StaffData.ABSENCES) {
             if (a.staff.equalsIgnoreCase(me.name()) && a.date.equals(date.getValue().toString()) && !a.status.equals("Declined")) {
-                Ui.message(this, "You already asked for " + date.getValue().format(DAY) + " off (" + a.status.toLowerCase() + ").");
-                return;
+                Ui.message(owner, "You already asked for " + date.getValue().format(DAY) + " off (" + a.status.toLowerCase() + ").");
+                return false;
             }
         }
         String substitute = sub.getValue() == null || sub.getValue().startsWith("No one") ? "" : sub.getValue().split(" — ")[0];
@@ -411,8 +420,9 @@ public class EmployeeHome extends VBox {
                     java.time.LocalDateTime.now());
         }
         DataStore.save();
-        refreshData();
-        Ui.message(this, "Request sent for " + date.getValue().format(DAY) + ". It's listed under Absences & substitutes until your manager approves it.");
+        Ui.message(owner, "Request sent for " + date.getValue().format(DAY) + ". Your manager (or the admin) will approve or decline it, "
+                + "and you'll get a message.");
+        return true;
     }
 
     // ---------- helpers ----------

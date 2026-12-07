@@ -402,7 +402,6 @@ public class ManagerPanel extends VBox {
     private void shareReport() {
         MessageStore.add("gc:office", me(), reportText(), LocalDateTime.now());
         DataStore.save();
-        main.refreshMessageBadge();
         Ui.message(this, "Shared the report in the Management group chat.");
     }
 
@@ -863,7 +862,6 @@ public class ManagerPanel extends VBox {
         StaffData.logActivity(from, (status.equals("Approved") ? "Approved " : status.equals("Declined") ? "Declined " : "Put back to pending: ")
                 + a.staff + "'s " + what + " on " + day);
         DataStore.save();
-        main.refreshMessageBadge();
         refreshData();
         if (!status.equals("Pending")) {
             Ui.message(this, status.equals("Approved")

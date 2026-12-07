@@ -36,8 +36,6 @@
         </dependency>
     </dependencies>
     <build>
-        <!-- Keep the group's existing Java files at the project root. -->
-        <sourceDirectory>${project.basedir}</sourceDirectory>
         <resources>
             <resource>
                 <directory>resources</directory>

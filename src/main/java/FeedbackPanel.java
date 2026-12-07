@@ -36,7 +36,6 @@ public class FeedbackPanel extends VBox {
         title.getStyleClass().add("page-title");
         Label sub = new Label(switch (role) {
             case CUSTOMER -> "Tell us how we did. Every message is read by our team.";
-            case EMPLOYEE -> "Share ideas or concerns with management. Your name is never saved, so it stays anonymous.";
             case RECEPTIONIST -> "What guests say about their stay (shown without names). You can also send anonymous staff feedback.";
             case MANAGER -> "Guest feedback and staff feedback. Both are anonymous.";
             case ADMIN -> "Guest feedback with the guest's name, and anonymous staff feedback.";
@@ -46,11 +45,11 @@ public class FeedbackPanel extends VBox {
         getChildren().add(new VBox(4, title, sub));
 
         List<String> views = switch (role) {
-            case CUSTOMER, EMPLOYEE -> List.of();
+            case CUSTOMER -> List.of();
             case RECEPTIONIST -> List.of("Customers", "Send");
             default -> List.of("Customers", "Staff");
         };
-        view = role == Role.CUSTOMER || role == Role.EMPLOYEE ? "Send" : "Customers";
+        view = role == Role.CUSTOMER || role == Role.RECEPTIONIST ? "Send" : "Customers";
         if (!views.isEmpty()) {
             HBox bar = new HBox(6);
             bar.getStyleClass().add("team-selector");

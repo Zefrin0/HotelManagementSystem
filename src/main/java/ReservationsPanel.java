@@ -62,29 +62,9 @@ public class ReservationsPanel extends VBox {
         HBox filterRow = new HBox(10, chips, g2, search);
         filterRow.setAlignment(Pos.CENTER_LEFT);
 
-        Button approve = Ui.button("Approve request", "approve-reservation", false, this::approveReservation);
-        Button edit = Ui.button("Update / extend stay", "extend-stay", false, this::editReservation);
-        Button cancel = Ui.button("Cancel booking", "cancel-reservation", false, this::cancelReservation);
-        approve.getStyleClass().add("pill-outline");
-        edit.getStyleClass().add("pill-outline");
-        cancel.getStyleClass().add("pill-danger");
         countLabel.getStyleClass().add("summary-muted");
-        Label selected = new Label("Select a booking in the list to use these:");
-        selected.getStyleClass().add("summary-muted");
-        Region g3 = new Region();
-        HBox.setHgrow(g3, Priority.ALWAYS);
-        HBox actions = new HBox(8, countLabel, g3, selected, approve, edit, cancel);
+        HBox actions = new HBox(countLabel);
         actions.setAlignment(Pos.CENTER_LEFT);
-        table.getSelectionModel().selectedItemProperty().addListener((o, a, r) -> {
-            boolean closed = r != null && isClosed(r);
-            selected.setText(r == null ? "Select a booking in the list to use these:"
-                    : closed ? "#" + r.id + "  \u00b7  " + r.guest + " \u2014 " + (r.status.equalsIgnoreCase("Cancelled") ? "cancelled" : "checked out")
-                            + ", can't be changed"
-                    : "#" + r.id + "  \u00b7  " + r.guest + ":");
-            approve.setDisable(r != null && (r.approved || closed));
-            edit.setDisable(closed);
-            cancel.setDisable(closed);
-        });
 
         table.getColumns().add(Ui.column("ID", 70, r -> r.id));
         table.getColumns().add(Ui.column("Guest", 160, r -> r.guest));
@@ -97,6 +77,33 @@ public class ReservationsPanel extends VBox {
         table.getColumns().add(Ui.column("Handled by", 140, r -> r.handledBy == null || r.handledBy.isBlank()
                 ? (r.account != null && !r.account.isBlank() ? "Online" : "\u2014") : r.handledBy));
         table.getColumns().add(Ui.column("Requests", 200, r -> r.requests == null || r.requests.isBlank() ? "\u2014" : r.requests));
+        TableColumn<HotelData.Reservation, String> actionColumn = new TableColumn<>("Action");
+        actionColumn.setPrefWidth(125);
+        actionColumn.setCellValueFactory(c -> new javafx.beans.property.SimpleStringProperty(""));
+        actionColumn.setCellFactory(col -> new TableCell<>() {
+            private final MenuButton menu = new MenuButton("Action");
+            {
+                MenuItem approve = new MenuItem("Approve");
+                approve.setOnAction(e -> { table.getSelectionModel().select(getTableRow().getItem()); approveReservation(); });
+                MenuItem edit = new MenuItem("Update / extend");
+                edit.setOnAction(e -> { table.getSelectionModel().select(getTableRow().getItem()); editReservation(); });
+                MenuItem cancel = new MenuItem("Cancel");
+                cancel.setOnAction(e -> { table.getSelectionModel().select(getTableRow().getItem()); cancelReservation(); });
+                menu.getItems().addAll(approve, edit, cancel);
+            }
+            @Override protected void updateItem(String value, boolean empty) {
+                super.updateItem(value, empty);
+                HotelData.Reservation r = empty ? null : getTableRow().getItem();
+                setGraphic(r == null ? null : menu);
+                if (r != null) {
+                    boolean closed = isClosed(r);
+                    menu.getItems().get(0).setDisable(r.approved || closed);
+                    menu.getItems().get(1).setDisable(closed);
+                    menu.getItems().get(2).setDisable(closed);
+                }
+            }
+        });
+        table.getColumns().add(actionColumn);
         table.setPrefHeight(460);
         table.setMinHeight(380);
         VBox.setVgrow(table, Priority.ALWAYS);

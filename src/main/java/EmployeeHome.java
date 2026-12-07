@@ -44,7 +44,8 @@ public class EmployeeHome extends VBox {
         StaffData.Staff found = StaffData.forAccount(main.getSignedInUser());
         me = found != null ? found : StaffData.find("Lea Tan");
         getStyleClass().addAll("apple-page", "employee-home");
-        setSpacing(22);
+        setSpacing(14);
+        setMaxWidth(1260);
 
         // ---------- Banner ----------
         LoginBackground lobby = new LoginBackground("/lobby.jpg", "/login-bg-1.jpg");
@@ -73,28 +74,33 @@ public class EmployeeHome extends VBox {
         timeOff.getStyleClass().add("hero-action");
         timeOff.setId("request-time-off");
         timeOff.setOnAction(e -> requestTimeOff());
-        VBox overlay = new VBox(8, date, hello, job, statusRow, new HBox(10, message, timeOff));
-        VBox.setMargin(overlay.getChildren().get(4), new Insets(8, 0, 0, 0));
-        overlay.setPadding(new Insets(26, 30, 24, 30));
-        overlay.setAlignment(Pos.BOTTOM_LEFT);
-        StackPane hero = new StackPane(lobby, shade, overlay);
-        hero.getStyleClass().add("history-hero");
-        hero.setMinHeight(250);
-        hero.setPrefHeight(250);
-        hero.setMaxHeight(250);
+        VBox overlay = new VBox(7, date, hello, job, statusRow);
+        overlay.setPadding(new Insets(18, 24, 16, 24));
+        overlay.setAlignment(Pos.CENTER_LEFT);
+        StackPane heroImage = new StackPane(lobby, shade, overlay);
+        heroImage.getStyleClass().add("history-hero");
+        heroImage.setMinHeight(170);
+        heroImage.setPrefHeight(170);
+        heroImage.setMaxHeight(170);
         Rectangle clip = new Rectangle();
         clip.setArcWidth(44);
         clip.setArcHeight(44);
-        clip.widthProperty().bind(hero.widthProperty());
-        clip.heightProperty().bind(hero.heightProperty());
-        hero.setClip(clip);
+        clip.widthProperty().bind(heroImage.widthProperty());
+        clip.heightProperty().bind(heroImage.heightProperty());
+        heroImage.setClip(clip);
+        HBox actions = new HBox(10, message, timeOff);
+        actions.setAlignment(Pos.CENTER_LEFT);
+        actions.setPadding(new Insets(10, 16, 10, 16));
+        actions.getStyleClass().add("dashboard-action-footer");
+        VBox hero = new VBox(0, heroImage, actions);
 
         // ---------- Quick numbers ----------
-        FlowPane tiles = new FlowPane(12, 12,
+        HBox tiles = new HBox(0,
                 quick("Days worked this period", workedCount),
                 quick("Absences this year", absentCount),
                 quick("Next pay day", nextPay),
                 quick("Requests waiting", pendingCount));
+        tiles.getStyleClass().addAll("apple-card", "employee-metrics-strip");
 
         // ---------- Cards ----------
         Button prevWeek = new Button("\u2039");
@@ -437,7 +443,7 @@ public class EmployeeHome extends VBox {
         Label c = new Label(caption);
         c.getStyleClass().add("metric-heading");
         VBox box = new VBox(0, value, c);
-        box.getStyleClass().addAll("dash-tile", "compact");
+        box.getStyleClass().add("employee-metric");
         box.setMinWidth(180);
         return box;
     }

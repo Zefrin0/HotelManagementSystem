@@ -30,7 +30,7 @@ public class LoginPanel extends StackPane {
         setOnMouseExited(e -> background.pointer(0, 0));
 
         // ---- Left: tagline ----
-        VBox welcome = new VBox(22);
+        VBox welcome = new VBox(14);
         welcome.getStyleClass().add("login-welcome");
         welcome.setPrefWidth(430);
         welcome.setMinWidth(340);
@@ -191,7 +191,7 @@ public class LoginPanel extends StackPane {
                     beat.play();
                 }
             } else {
-                error.setText("Wrong username or password. Pick a demo account below or try again.");
+                error.setText("Wrong username or password. Pick a demo account from the left panel or try again.");
                 password.clear();
             }
         });
@@ -212,7 +212,7 @@ public class LoginPanel extends StackPane {
         demoHeader.setPadding(new Insets(0, 8, 4, 8));
         VBox credentials = new VBox(2, demoHeader);
         String[][] demos = {{"Customer", "customer", "customer123"}, {"Receptionist", "receptionist", "reception123"},
-                {"Administrator", "admin", "admin123"}, {"Manager", "manager", "manager123"}, {"Staff", "staff", "staff123"}};
+                {"Administrator", "admin", "admin123"}};
         for (String[] d : demos) {
             if (!StaffData.loginRemoved(d[1])) credentials.getChildren().add(demoRow(d[0], d[1], d[2], username, password));
         }
@@ -229,7 +229,8 @@ public class LoginPanel extends StackPane {
         HBox signUp = new HBox(2, newHere, create);
         signUp.setAlignment(Pos.CENTER);
 
-        card.getChildren().addAll(welcomeBox, fields, options, error, blocked, signIn, signUp, credentials);
+        card.getChildren().addAll(welcomeBox, fields, options, error, blocked, signIn, signUp);
+        welcome.getChildren().add(credentials);
         access.getChildren().add(card);
 
         ScrollPane accessScroll = new ScrollPane(access);
@@ -245,7 +246,7 @@ public class LoginPanel extends StackPane {
         getChildren().addAll(background, content);
 
         // ---- Entrance animation: plays once, the first time the screen is shown ----
-        List<Node> leftItems = List.of(brand, title, intro, highlights, note);
+        List<Node> leftItems = List.of(brand, title, intro, highlights, note, credentials);
         List<Node> rightItems = List.copyOf(card.getChildren());
         for (Node n : leftItems) { n.setOpacity(0); n.setTranslateY(22); }
         for (Node n : rightItems) { n.setOpacity(0); n.setTranslateX(36); }
@@ -332,8 +333,6 @@ public class LoginPanel extends StackPane {
             case "customer" -> Role.CUSTOMER;
             case "receptionist" -> Role.RECEPTIONIST;
             case "admin" -> Role.ADMIN;
-            case "manager" -> Role.MANAGER;
-            case "staff" -> Role.EMPLOYEE;
             default -> null;
         };
     }
@@ -348,8 +347,6 @@ public class LoginPanel extends StackPane {
             case "customer" -> "customer123";
             case "receptionist" -> "reception123";
             case "admin" -> "admin123";
-            case "manager" -> "manager123";
-            case "staff" -> "staff123";
             default -> "";
         };
     }
@@ -604,8 +601,6 @@ public class LoginPanel extends StackPane {
             case "customer" -> pass.equals("customer123") ? Role.CUSTOMER : null;
             case "receptionist" -> pass.equals("reception123") ? Role.RECEPTIONIST : null;
             case "admin" -> pass.equals("admin123") ? Role.ADMIN : null;
-            case "manager" -> pass.equals("manager123") ? Role.MANAGER : null;
-            case "staff" -> pass.equals("staff123") ? Role.EMPLOYEE : null;
             default -> null;
         };
     }
@@ -645,7 +640,7 @@ public class LoginPanel extends StackPane {
     }
 
     private static boolean identifyName(String u) {
-        return u.equals("customer") || u.equals("receptionist") || u.equals("admin") || u.equals("staff") || u.equals("manager")
+        return u.equals("customer") || u.equals("receptionist") || u.equals("admin")
                 || StaffData.CREATED.containsKey(u);
     }
 

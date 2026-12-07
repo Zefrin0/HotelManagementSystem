@@ -4,39 +4,38 @@ import javafx.scene.layout.VBox;
 
 public class RoomsPanel extends VBox {
     private final TableView<HotelData.Room> table = Ui.table("rooms-table");
+    private final Role role;
 
     public RoomsPanel(Main main) {
+        role = main.getRole();
         Ui.page(this, "Room Availability and Management");
-        getChildren().add(new Label("Manage room details and nightly rates. Click a room's status to change it."));
+        boolean admin = role == Role.ADMIN;
+        getChildren().add(new Label(admin ? "Manage room details and nightly rates. Room status is view only."
+                : "View room details, rates, and current status."));
 
         table.getColumns().add(Ui.column("Room Number", 120, r -> r.number));
         table.getColumns().add(Ui.column("Room Type", 140, r -> r.type));
         table.getColumns().add(Ui.column("Building", 130, r -> r.building()));
         table.getColumns().add(Ui.column("Floor", 80, r -> r.floor()));
         table.getColumns().add(Ui.moneyColumn("Rate / Night", 160, r -> r.rate));
-        table.getColumns().add(Ui.editableStatusColumn("Status", 160, r -> r.status, Ui.ROOM_STATUSES,
-                (r, status) -> changeStatus(r.number, status)));
+        table.getColumns().add(Ui.statusColumn("Status", 160, r -> r.status));
 
         Button add = Ui.button("Add Room", "add-room", true, this::addRoom);
         Button update = Ui.button("Update Selected Rate", "update-rate", false, this::updateRate);
-        getChildren().addAll(table, new HBox(10, add, update));
-        refreshTable();
-    }
-
-    /** Staff changed a room's status from the table. Saved straight away. */
-    private void changeStatus(int number, String status) {
-        HotelData.Room room = HotelData.findRoom(number);
-        if (room == null) return;
-        room.status = status;
-        DataStore.save();
+        if (admin) getChildren().addAll(table, new HBox(10, add, update));
+        else getChildren().add(table);
         refreshTable();
     }
 
     public void refreshTable() {
-        Ui.refresh(table, HotelData.rooms);
+        java.util.List<HotelData.Room> ordered = new java.util.ArrayList<>(HotelData.rooms);
+        ordered.sort(java.util.Comparator.comparingInt((HotelData.Room r) -> r.number)
+                .thenComparingInt(HotelData.Room::floor));
+        Ui.refresh(table, ordered);
     }
 
     private void addRoom() {
+        if (role != Role.ADMIN) return;
         TextField number = new TextField();
         TextField type = new TextField();
         TextField rate = new TextField();
@@ -67,6 +66,7 @@ public class RoomsPanel extends VBox {
     }
 
     private void updateRate() {
+        if (role != Role.ADMIN) return;
         HotelData.Room selected = table.getSelectionModel().getSelectedItem();
         if (selected == null) {
             Ui.message(this, "Please select a room.");
@@ -89,4 +89,5 @@ public class RoomsPanel extends VBox {
             }
         });
     }
+
 }

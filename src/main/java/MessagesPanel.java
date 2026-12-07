@@ -128,20 +128,6 @@ public class MessagesPanel extends VBox {
         chatAvatar.setMaxSize(42, 42);
         chatTitle.getStyleClass().add("summary-room");
         chatSub.getStyleClass().add("summary-muted");
-        // The assistant's chat button sits here, top right of the open chat (not floating over the page).
-        SVGPath bubbleIcon = new SVGPath();
-        bubbleIcon.setContent("M12,3 C6.5,3 2,6.9 2,11.6 c0,2.6 1.4,5 3.6,6.5 L5,22 l4.1,-2.2 c0.9,0.2 1.9,0.4 2.9,0.4 5.5,0 10,-3.9 10,-8.6 S17.5,3 12,3 Z");
-        bubbleIcon.getStyleClass().add("chat-launcher-icon");
-        bubbleIcon.setScaleX(0.8);
-        bubbleIcon.setScaleY(0.8);
-        Button assistant = new Button();
-        assistant.setGraphic(new Group(bubbleIcon));
-        assistant.getStyleClass().addAll("chat-launcher", "chat-head-launcher");
-        assistant.setId("messages-assistant");
-        assistant.setMinSize(44, 44);
-        assistant.setMaxSize(44, 44);
-        assistant.setTooltip(new Tooltip("Ask the hotel assistant"));
-        assistant.setOnAction(e -> main.openChat());
         Region headGap = new Region();
         HBox.setHgrow(headGap, Priority.ALWAYS);
         deleteGroup.getStyleClass().add("group-menu");
@@ -166,7 +152,7 @@ public class MessagesPanel extends VBox {
         resetChat.setId("reset-chat");
         resetChat.setMinWidth(Region.USE_PREF_SIZE);
         resetChat.setOnAction(e -> resetOpenChat());
-        HBox head = new HBox(12, chatAvatar, new VBox(1, chatTitle, chatSub), headGap, resetChat, deleteGroup, assistant);
+        HBox head = new HBox(12, chatAvatar, new VBox(1, chatTitle, chatSub), headGap, resetChat, deleteGroup);
         head.setAlignment(Pos.CENTER_LEFT);
         head.getStyleClass().add("chat-head");
 
@@ -676,7 +662,6 @@ public class MessagesPanel extends VBox {
             lastFrom = m.from;
         }
         MessageStore.markRead(me, open);
-        main.refreshMessageBadge();
     }
 
     private Node bubble(MessageStore.Message m, boolean showName, boolean animate) {
@@ -756,7 +741,6 @@ public class MessagesPanel extends VBox {
             }
             DataStore.save();
             refreshList();
-            main.refreshMessageBadge();
         });
         wait.play();
         reply.play();
@@ -915,7 +899,6 @@ public class MessagesPanel extends VBox {
         DataStore.save();
         open = null;
         refreshData();
-        main.refreshMessageBadge();
     }
 
     private void deleteOpenGroup() {
@@ -931,7 +914,6 @@ public class MessagesPanel extends VBox {
         showHistory = false;
         refreshData();
         if (admin) Ui.message(this, "Deleted. Its messages are kept in History (the small \u21BA button next to New group).");
-        main.refreshMessageBadge();
     }
 
     private void newMessage() {

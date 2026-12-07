@@ -106,7 +106,6 @@ public class AccountsPanel extends VBox {
             case ADMIN -> "Administrators";
             case MANAGER -> "Managers";
             case RECEPTIONIST -> "Receptionists";
-            case EMPLOYEE -> "Staff";
             case CUSTOMER -> "Customers";
         };
     }
@@ -124,7 +123,7 @@ public class AccountsPanel extends VBox {
     /** Everyone who can sign in now. */
     private List<Row> activeRows() {
         List<Row> rows = new ArrayList<>();
-        String[][] demos = {{"admin", "ADMIN"}, {"manager", "MANAGER"}, {"receptionist", "RECEPTIONIST"}, {"staff", "EMPLOYEE"}};
+        String[][] demos = {{"admin", "ADMIN"}, {"manager", "MANAGER"}, {"receptionist", "RECEPTIONIST"}};
         for (String[] d : demos) {
             if (StaffData.loginRemoved(d[0])) continue;
             String who = StaffData.ACCOUNTS.get(d[0]);

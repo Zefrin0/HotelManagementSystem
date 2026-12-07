@@ -1,5 +1,4 @@
 import javafx.scene.control.*;
-import javafx.scene.layout.HBox;
 import javafx.scene.layout.VBox;
 
 public class ReceptionPanel extends VBox {
@@ -14,11 +13,42 @@ public class ReceptionPanel extends VBox {
         table.getColumns().add(Ui.statusColumn("Status", 130, r -> r.status));
         table.getColumns().add(Ui.moneyColumn("Paid", 130, r -> r.payment));
 
-        Button checkIn = Ui.button("Check In", "check-in", true, () -> updateStatus("Check In"));
-        Button checkOut = Ui.button("Check Out", "check-out", false, () -> updateStatus("Check Out"));
-        Button payment = Ui.button("Record Payment", "record-payment", false, this::recordPayment);
-        Button fine = Ui.button("Damage Fine", "damage-fine", false, this::recordFine);
-        getChildren().addAll(table, new HBox(10, checkIn, checkOut, payment, fine));
+        TableColumn<HotelData.Reservation, String> action = new TableColumn<>("Action");
+        action.setPrefWidth(130);
+        action.setCellValueFactory(c -> new javafx.beans.property.SimpleStringProperty(""));
+        action.setCellFactory(col -> new TableCell<>() {
+            private final MenuButton menu = new MenuButton("Action");
+            {
+                for (String item : new String[]{"Check In", "Check Out", "Record Payment", "Damage Fine"}) {
+                    MenuItem option = new MenuItem(item);
+                    option.setOnAction(e -> {
+                        HotelData.Reservation r = getTableRow().getItem();
+                        if (r == null) return;
+                        table.getSelectionModel().select(r);
+                        switch (item) {
+                            case "Check In", "Check Out" -> updateStatus(item);
+                            case "Record Payment" -> recordPayment();
+                            case "Damage Fine" -> recordFine();
+                        }
+                    });
+                    menu.getItems().add(option);
+                }
+            }
+            @Override protected void updateItem(String value, boolean empty) {
+                super.updateItem(value, empty);
+                HotelData.Reservation r = empty ? null : getTableRow().getItem();
+                setGraphic(r == null ? null : menu);
+                if (r != null) {
+                    menu.getItems().get(0).setDisable(!r.status.equals("Reserved"));
+                    menu.getItems().get(1).setDisable(!r.status.equals("Checked In"));
+                    boolean closed = r.status.equals("Checked Out") || r.status.equals("Cancelled");
+                    menu.getItems().get(2).setDisable(closed);
+                    menu.getItems().get(3).setDisable(closed);
+                }
+            }
+        });
+        table.getColumns().add(action);
+        getChildren().add(table);
         refreshTable();
     }
 

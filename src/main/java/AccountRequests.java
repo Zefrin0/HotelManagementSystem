@@ -485,7 +485,6 @@ final class AccountRequests {
         MessageStore.add(MessageStore.dm(admin, r.by), admin, "Your account request (" + describe(r) + ") was "
                 + (approve ? "approved." : "declined."), LocalDateTime.now());
         DataStore.save();
-        main.refreshMessageBadge();
     }
 
     /** Do what the request asks. Returns a problem to show, or null when it worked. */
@@ -498,7 +497,7 @@ final class AccountRequests {
                     LoginPanel.customerAccounts().put(r.username, r.password);
                 } else {
                     if (StaffData.find(r.name) != null) return r.name + " is already on the team. Decline this request.";
-                    Role role = r.kind.equals("Receptionist") ? Role.RECEPTIONIST : Role.EMPLOYEE;
+                    Role role = r.kind.equals("Manager") ? Role.MANAGER : Role.RECEPTIONIST;
                     StaffData.Shift shift;
                     try {
                         shift = StaffData.Shift.valueOf(r.shift);

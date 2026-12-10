@@ -20,7 +20,7 @@ public class AccountsPanel extends VBox {
     /** One login shown in the table. */
     private record Row(String name, String username, String type, String detail, String added, boolean demo) { }
 
-    private static final String[] GROUPS = {"All", "Administrators", "Managers", "Receptionists", "Staff", "Customers", "Blocked", "Removed"};
+    private static final String[] GROUPS = {"All", "Administrators", "Receptionists", "Customers", "Blocked", "Removed"};
 
     private final Main main;
     private final VBox nav = new VBox(4);
@@ -31,7 +31,6 @@ public class AccountsPanel extends VBox {
     private String group = "All";
     private Button newAccount;
     private final VBox activity = new VBox(6);
-    private final VBox requestSlot = new VBox();   // requests from managers
 
     public AccountsPanel(Main main) {
         this.main = main;
@@ -41,7 +40,7 @@ public class AccountsPanel extends VBox {
         // ---- Header
         Label title = new Label("Accounts");
         title.getStyleClass().add("page-title");
-        Label sub = new Label("Every sign-in, kept apart by type: administrators, receptionists, staff and customers.");
+        Label sub = new Label("Every sign-in, kept apart by type: administrators, receptionists and customers.");
         sub.getStyleClass().add("summary-muted");
         Button add = new Button("+  New account");
         add.getStyleClass().add("pill-primary-small");
@@ -93,7 +92,7 @@ public class AccountsPanel extends VBox {
         activity.setId("accounts-activity");
         VBox actCard = new VBox(12, new VBox(2, actTitle, actSub), activity);
         actCard.getStyleClass().add("apple-card");
-        getChildren().addAll(header, stats, requestSlot, body, actCard);
+        getChildren().addAll(header, stats, body, actCard);
         refreshData();
     }
 
@@ -104,7 +103,6 @@ public class AccountsPanel extends VBox {
     private static String typeOf(Role role) {
         return switch (role) {
             case ADMIN -> "Administrators";
-            case MANAGER -> "Managers";
             case RECEPTIONIST -> "Receptionists";
             case CUSTOMER -> "Customers";
         };
@@ -113,7 +111,6 @@ public class AccountsPanel extends VBox {
     private static String single(String type) {
         return switch (type) {
             case "Administrators" -> "Administrator";
-            case "Managers" -> "Manager";
             case "Receptionists" -> "Receptionist";
             case "Customers" -> "Customer";
             default -> "Staff";
@@ -123,7 +120,7 @@ public class AccountsPanel extends VBox {
     /** Everyone who can sign in now. */
     private List<Row> activeRows() {
         List<Row> rows = new ArrayList<>();
-        String[][] demos = {{"admin", "ADMIN"}, {"manager", "MANAGER"}, {"receptionist", "RECEPTIONIST"}};
+        String[][] demos = {{"admin", "ADMIN"}, {"receptionist", "RECEPTIONIST"}};
         for (String[] d : demos) {
             if (StaffData.loginRemoved(d[0])) continue;
             String who = StaffData.ACCOUNTS.get(d[0]);
@@ -143,7 +140,6 @@ public class AccountsPanel extends VBox {
     }
 
     public void refreshData() {
-        requestSlot.getChildren().setAll(AccountRequests.adminCard(main, this::refreshData));
         List<Row> rows = activeRows();
         Map<String, Integer> counts = new LinkedHashMap<>();
         for (String gName : GROUPS) counts.put(gName, 0);
@@ -154,7 +150,7 @@ public class AccountsPanel extends VBox {
 
         // Counter strip
         stats.getChildren().clear();
-        String[][] look = {{"Administrators", "acc-admin"}, {"Managers", "acc-manager"}, {"Receptionists", "acc-recep"}, {"Staff", "acc-staff"},
+        String[][] look = {{"Administrators", "acc-admin"}, {"Receptionists", "acc-recep"},
                 {"Customers", "acc-cust"}, {"Blocked", "acc-blocked"}, {"Removed", "acc-removed"}};
         for (String[] l : look) {
             Label n = new Label(String.valueOf(counts.get(l[0])));

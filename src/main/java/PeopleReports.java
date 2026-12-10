@@ -164,8 +164,7 @@ final class PeopleReports {
         for (StaffData.Staff s : StaffData.TEAM) {
             int scheduled = 0, leave = 0;
             for (LocalDate d = first; !d.isAfter(last); d = d.plusDays(1)) {
-                String shift = ManagerData.changed(s, d) ? ManagerData.shiftOn(s, d)
-                        : StaffData.restDay(s) == d.getDayOfWeek() ? "Off" : s.shift().label;
+                String shift = StaffData.restDay(s) == d.getDayOfWeek() ? "Off" : s.shift().label;
                 if (shift.equals("Off")) continue;
                 scheduled++;
                 if (StaffData.absentOn(s.name(), d)) leave++;

@@ -88,7 +88,6 @@ public class Dashboard extends VBox {
         setSpacing(14);
         setMaxWidth(1260);
         boolean admin = main.getRole() == Role.ADMIN;
-        boolean manager = main.getRole() == Role.MANAGER;
 
         // ---------- Banner ----------
         LoginBackground lobby = new LoginBackground("/lobby.jpg", "/login-bg-1.jpg");
@@ -96,13 +95,11 @@ public class Dashboard extends VBox {
         shade.getStyleClass().add("history-hero-shade");
         shade.setMouseTransparent(true);
         Label date = new Label(LocalDate.now().format(DateTimeFormatter.ofPattern("EEEE, d MMMM yyyy", Locale.ENGLISH)).toUpperCase()
-                + "  \u00b7  " + (admin ? "ADMINISTRATION" : manager ? "MANAGEMENT" : "FRONT DESK"));
+                + "  \u00b7  " + (admin ? "ADMINISTRATION" : "FRONT DESK"));
         date.getStyleClass().add("lobby-eyebrow");
         greeting.getStyleClass().add("history-hero-title");
         Label sub = new Label(admin
                 ? "Today's overview of the hotel: room status, guest movement and revenue."
-                : manager
-                ? "Today's operations at a glance: guests, rooms, revenue and the team on shift. Targets, roster and handover notes are in Manager hub."
                 : "Today's overview of the front desk: arrivals, departures and booking requests awaiting approval.");
         sub.getStyleClass().add("history-hero-sub");
         sub.setWrapText(true);
@@ -114,11 +111,6 @@ public class Dashboard extends VBox {
             quick.getChildren().addAll(
                     action("Manage rooms", () -> main.showPage("Rooms")),
                     action("View reports", () -> main.showPage("Reports")));
-        } else if (manager) {
-            quick.getChildren().addAll(
-                    action("Open Manager hub", () -> main.showPage("Manager")),
-                    action("View reports", () -> main.showPage("Reports")),
-                    action("Team", () -> main.showPage("Team")));
         } else {
             quick.getChildren().addAll(
                     action("Review booking requests", () -> main.showPage("Reservations")),
@@ -152,12 +144,12 @@ public class Dashboard extends VBox {
                 tile(I_CHECK, "Available", availableRooms, "tone-green"),
                 tile(I_CAL, "Reserved", reservedRooms, "tone-amber"),
                 tile(I_DOOR, "Occupied", occupiedRooms, "tone-blue"));
-        Label todayTitle = sectionTitle(admin ? "Today" : manager ? "Today in the hotel" : "Today at the front desk");
+        Label todayTitle = sectionTitle(admin ? "Today" : "Today at the front desk");
         FlowPane todayTiles = new FlowPane(12, 12,
                 tile(I_BELL, "Pending approvals", pending, "tone-amber"),
                 tile(I_IN, "Arrivals today", arrivals, "tone-green"),
                 tile(I_OUT, "Departures today", departures, "tone-blue"));
-        if (admin || manager) {
+        if (admin) {
             todayTiles.getChildren().addAll(
                     tile(I_MONEY, "Revenue in " + LocalDate.now().getYear(), yearRevenue, "tone-accent"),
                     tile(I_MONEY, "All recorded", revenue, "tone-neutral"));
@@ -165,12 +157,12 @@ public class Dashboard extends VBox {
 
         // ---------- Mini graphs ----------
         HBox trends = new HBox(16, sparkCard("Bookings", bookingsNow, bookingsDelta, bookingsSpark, sparkMonths),
-                sparkCard(admin || manager ? "Booking revenue" : "Booking value", revenueNow, revenueDelta, revenueSpark, sparkMonths2));
+                sparkCard(admin ? "Booking revenue" : "Booking value", revenueNow, revenueDelta, revenueSpark, sparkMonths2));
         for (Node n : trends.getChildren()) HBox.setHgrow(n, Priority.ALWAYS);
         HBox timelineTools = timelineTools();
 
         // ---------- Team ----------
-        Label teamTitle = sectionTitle(admin || manager ? "Team" : "Team on shift");
+        Label teamTitle = sectionTitle("Team on shift");
         Node team = teamCard();
         Label requestsTitle = timeOffTitle;
         requestsTitle.setText("Time-off requests");
@@ -200,8 +192,7 @@ public class Dashboard extends VBox {
             HBox overview = new HBox(14, roomStatus, today);
             HBox.setHgrow(overview.getChildren().get(0), Priority.ALWAYS);
             HBox.setHgrow(overview.getChildren().get(1), Priority.ALWAYS);
-            getChildren().addAll(adminHero(date, sub), overview, timelineTools, trends, offCard, new HBox(14, team));
-            HBox.setHgrow(team, Priority.ALWAYS);
+            getChildren().addAll(adminHero(date, sub), overview, timelineTools, trends);
         } else {
             VBox today = new VBox(8, todayTitle, todayTiles);
             VBox rooms = new VBox(8, sectionTitle("Room status"), roomTiles);
@@ -210,9 +201,7 @@ public class Dashboard extends VBox {
             HBox overview = new HBox(14, today, rooms);
             HBox.setHgrow(today, Priority.ALWAYS);
             HBox.setHgrow(rooms, Priority.ALWAYS);
-            getChildren().addAll(hero, overview, new HBox(14, offCard, team));
-            HBox.setHgrow(offCard, Priority.ALWAYS);
-            HBox.setHgrow(team, Priority.ALWAYS);
+            getChildren().addAll(hero, overview);
         }
         if (main.getRole() == Role.ADMIN) {
             accountsCard();   // accounts now have their own page (Accounts tab); built here only for its helpers
@@ -513,9 +502,9 @@ public class Dashboard extends VBox {
         return staffRow(s, s.status(LocalTime.now()), leads());
     }
 
-    /** Admin and manager can change staff statuses, set days off and answer time-off requests. */
+    /** The administrator can change staff statuses, set days off and answer time-off requests. */
     private boolean leads() {
-        return main.getRole() == Role.ADMIN || main.getRole() == Role.MANAGER;
+        return main.getRole() == Role.ADMIN;
     }
 
     private Node staffRow(StaffData.Staff s, String status, boolean canEdit) {
@@ -849,7 +838,7 @@ public class Dashboard extends VBox {
         // Staff logins: built-in demo ones (unless removed) and the ones the admin added
         java.util.List<Node> staffRows = new java.util.ArrayList<>();
         int staffCount = 0, customerCount = 0;
-        String[][] demoStaff = {{"admin", "Administrator"}, {"manager", "Manager"}, {"receptionist", "Receptionist"}, {"staff", "Staff"}};
+        String[][] demoStaff = {{"admin", "Administrator"}, {"receptionist", "Receptionist"}};
         for (String[] d : demoStaff) {
             if (StaffData.loginRemoved(d[0])) continue;
             String who = StaffData.ACCOUNTS.get(d[0]);
@@ -1206,7 +1195,6 @@ public class Dashboard extends VBox {
             case ADMIN -> "Administrator";
             case RECEPTIONIST -> "Receptionist";
             case CUSTOMER -> "Customer";
-            case MANAGER -> "Manager";
         };
     }
 
@@ -1510,8 +1498,8 @@ public class Dashboard extends VBox {
         pass.setId("account-password");
         pass.setPromptText("At least 6 characters");
         javafx.scene.control.ComboBox<String> type = new javafx.scene.control.ComboBox<>();
-        type.getItems().addAll("Staff", "Receptionist", "Manager", "Administrator");
-        type.setValue("Staff");
+        type.getItems().addAll("Receptionist", "Administrator");
+        type.setValue("Receptionist");
         type.setId("account-type");
         javafx.scene.control.TextField job = new javafx.scene.control.TextField("Housekeeping");
         job.setId("account-job");
@@ -1532,9 +1520,7 @@ public class Dashboard extends VBox {
             shiftField.setVisible(staff);
             shiftField.setManaged(staff);
             if ("Receptionist".equals(b)) job.setText("Receptionist");
-            else if ("Administrator".equals(b)) job.setText("Manager");
-            else if ("Manager".equals(b)) job.setText("Operations Manager");
-            else if ("Staff".equals(b) && (job.getText().equals("Receptionist") || job.getText().equals("Manager"))) job.setText("Housekeeping");
+            else if ("Administrator".equals(b)) job.setText("Administrator");
         });
         for (Region r : java.util.List.of(name, user, pass, type, job, shift)) r.setMaxWidth(Double.MAX_VALUE);
 
@@ -1572,8 +1558,7 @@ public class Dashboard extends VBox {
         if (kind.equals("Customer")) {
             LoginPanel.customerAccounts().put(u, pass.getText());
         } else {
-            Role role = kind.equals("Receptionist") ? Role.RECEPTIONIST : kind.equals("Administrator") ? Role.ADMIN
-                    : kind.equals("Manager") ? Role.MANAGER : Role.RECEPTIONIST;
+            Role role = kind.equals("Receptionist") ? Role.RECEPTIONIST : Role.ADMIN;
             StaffData.addAccount(new StaffData.Account(u, pass.getText(), full, job.getText().trim(), shift.getValue(), role, adminName()));
         }
         StaffData.logActivity(adminName(), "Created the " + kind.toLowerCase() + " account @" + u
@@ -1943,7 +1928,7 @@ public class Dashboard extends VBox {
         String part = hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
         StaffData.Staff me = StaffData.forAccount(main.getSignedInUser());
         String who = me != null ? me.name().split(" ")[0] : main.getRole() == Role.ADMIN ? "Administrator"
-                : main.getRole() == Role.MANAGER ? "Manager" : "Front desk";
+                : "Front desk";
         greeting.setText(part + ", " + who + ".");
 
         LocalDate today = LocalDate.now();
@@ -1975,8 +1960,6 @@ public class Dashboard extends VBox {
         if (main.getRole() == Role.ADMIN) refreshAdminVisuals();
 
         if (main.getRole() == Role.ADMIN) refreshTimeline();
-        refreshTeam();
-        refreshTimeOff();   // time-off requests from staff (admin)
         refreshAccounts();  // accounts and activity record (admin)
     }
 }

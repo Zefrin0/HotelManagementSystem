@@ -66,12 +66,10 @@ public final class StaffData {
     // Demo logins for staff (username -> team member)
     // =================================================================
 
-    /** admin -> the General Manager, receptionist -> a receptionist, staff -> a housekeeper. */
+    /** The built-in administrator and receptionist accounts. */
     public static final Map<String, String> ACCOUNTS = Map.of(
             "admin", "Andrea Villanueva",
-            "receptionist", "Carla Mendoza",
-            "staff", "Lea Tan",
-            "manager", "Sofia Reyes");
+            "receptionist", "Carla Mendoza");
 
     /** The team member behind a login, or null. */
     public static Staff forAccount(String username) {
